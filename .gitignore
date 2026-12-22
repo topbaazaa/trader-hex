@@ -1,0 +1,27 @@
+# Build outputs & dependencies
+target/
+node_modules/
+dist/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.p12
+*.pfx
+credentials.json
+secrets.*
+
+# Excluded blueprint document
+stock_exchange_microservices_blueprint.md
+
+# Logs & OS/IDE files
+*.log
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

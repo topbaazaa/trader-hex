@@ -1,0 +1,258 @@
+import React, { useState } from 'react';
+import { Lock, X } from 'lucide-react';
+import { api } from '../api';
+import { formatMoney } from '../format';
+import type { Holding, Stock, Wallet } from '../types';
+
+interface OrderSheetProps {
+  stock: Stock;
+  initialSide: 'BUY' | 'SELL';
+  wallet?: Wallet;
+  holding?: Holding;
+  onClose: () => void;
+  onSuccess: () => void;
+}
+
+const FEE_RATE = 0.0015;
+
+export const OrderSheet: React.FC<OrderSheetProps> = ({
+  stock,
+  initialSide,
+  wallet,
+  holding,
+  onClose,
+  onSuccess,
+}) => {
+  const [side, setSide] = useState<'BUY' | 'SELL'>(initialSide);
+  const [orderType, setOrderType] = useState<'MARKET' | 'LIMIT'>('MARKET');
+  const [qtyStr, setQtyStr] = useState('1');
+  const [limitPriceStr, setLimitPriceStr] = useState(stock.price.toFixed(2));
+  const [pin, setPin] = useState('');
+  const [step, setStep] = useState<'order' | 'pin'>('order');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const quantity = Math.max(0, Number(qtyStr) || 0);
+  const effectivePrice = orderType === 'LIMIT' ? Number(limitPriceStr) || stock.price : stock.price;
+  const gross = quantity * effectivePrice;
+  const fee = gross * FEE_RATE;
+  const total = side === 'BUY' ? gross + fee : Math.max(0, gross - fee);
+
+  const applyPct = (pct: number) => {
+    if (side === 'BUY') {
+      const avail = wallet?.availableBalance ?? 0;
+      const budget = avail * pct;
+      const shares = Math.floor((budget / (effectivePrice * (1 + FEE_RATE))) * 100) / 100;
+      setQtyStr(shares > 0 ? String(shares) : '0');
+    } else {
+      const availShares = holding?.quantity ?? 0;
+      const shares = Math.floor(availShares * pct * 100) / 100;
+      setQtyStr(shares > 0 ? String(shares) : '0');
+    }
+  };
+
+  const handleConfirm = async () => {
+    if (pin.length !== 6) {
+      setError('Enter your 6-digit Trading PIN');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      await api.placeOrder({
+        symbol: stock.symbol,
+        side,
+        orderType,
+        quantity,
+        limitPrice: orderType === 'LIMIT' ? Number(limitPriceStr) : undefined,
+        tradingPin: pin,
+      });
+      onSuccess();
+    } catch (err: any) {
+      setError(err.message || 'Failed to place order');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const isHalted = stock.status === 'HALT';
+  const accentBtn = side === 'BUY' ? 'bg-gain text-bg-primary' : 'bg-loss text-white';
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center">
+      <div className="w-full max-w-lg bg-bg-card border-t border-line rounded-t-3xl p-5 safe-bottom animate-slide-up">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-lg font-bold">
+              {side} {stock.symbol}
+            </h2>
+            <p className="text-xs text-ink-secondary tabular">
+              Market Price: {formatMoney(stock.price)}
+            </p>
+          </div>
+          <button onClick={onClose} className="p-2 rounded-full bg-bg-elevated text-ink-secondary">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {step === 'order' ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 bg-bg-primary p-1 rounded-xl border border-line">
+              {(['BUY', 'SELL'] as const).map((s) => (
+                <button
+                  key={s}
+                  onClick={() => setSide(s)}
+                  className={`py-2 rounded-lg text-sm font-bold transition ${
+                    side === s
+                      ? s === 'BUY'
+                        ? 'bg-gain/20 text-gain'
+                        : 'bg-loss/20 text-loss'
+                      : 'text-ink-secondary'
+                  }`}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex gap-2">
+              {(['MARKET', 'LIMIT'] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setOrderType(t)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition ${
+                    orderType === t
+                      ? 'border-accent bg-accent/15 text-accent'
+                      : 'border-line text-ink-secondary'
+                  }`}
+                >
+                  {t} ORDER
+                </button>
+              ))}
+            </div>
+
+            {orderType === 'LIMIT' && (
+              <div>
+                <label className="text-xs text-ink-secondary block mb-1">Limit Price (USD)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={limitPriceStr}
+                  onChange={(e) => setLimitPriceStr(e.target.value)}
+                  className="w-full bg-bg-primary border border-line rounded-xl px-3.5 py-2.5 text-sm tabular outline-none focus:border-accent"
+                />
+              </div>
+            )}
+
+            <div>
+              <div className="flex justify-between text-xs text-ink-secondary mb-1">
+                <span>Quantity (Shares)</span>
+                <span className="tabular">
+                  {side === 'BUY'
+                    ? `Cash: ${formatMoney(wallet?.availableBalance ?? 0)}`
+                    : `Owned: ${(holding?.quantity ?? 0).toFixed(2)}`}
+                </span>
+              </div>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={qtyStr}
+                onChange={(e) => setQtyStr(e.target.value)}
+                className="w-full bg-bg-primary border border-line rounded-xl px-3.5 py-2.5 text-base font-semibold tabular outline-none focus:border-accent"
+              />
+              <div className="grid grid-cols-3 gap-2 mt-2">
+                {[0.25, 0.5, 1].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => applyPct(pct)}
+                    className="py-1.5 rounded-lg bg-bg-elevated text-xs font-semibold text-ink-secondary hover:text-ink-primary transition"
+                  >
+                    {pct * 100}%
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-bg-primary border border-line p-3.5 space-y-1.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-ink-secondary">Estimated Value</span>
+                <span className="tabular">{formatMoney(gross)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-ink-secondary">Commission Fee (0.15%)</span>
+                <span className="tabular">{formatMoney(fee)}</span>
+              </div>
+              <div className="border-t border-line pt-1.5 flex justify-between font-bold text-sm">
+                <span>{side === 'BUY' ? 'Total Debit' : 'Net Proceeds'}</span>
+                <span className="tabular">{formatMoney(total)}</span>
+              </div>
+            </div>
+
+            {isHalted && (
+              <div className="p-3 rounded-xl bg-loss/10 border border-loss/30 text-loss text-xs">
+                Trading for {stock.symbol} is currently HALTED.
+              </div>
+            )}
+
+            <button
+              disabled={isHalted || quantity <= 0}
+              onClick={() => {
+                setError('');
+                setStep('pin');
+              }}
+              className={`w-full py-3.5 rounded-2xl font-bold text-sm transition disabled:opacity-40 ${accentBtn}`}
+            >
+              Review {side} Order
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="text-center py-2">
+              <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-accent/15 border border-accent/30 flex items-center justify-center">
+                <Lock className="w-6 h-6 text-accent" />
+              </div>
+              <h3 className="font-bold text-base">Confirm with Trading PIN</h3>
+              <p className="text-xs text-ink-secondary mt-1 tabular">
+                {side} {quantity} {stock.symbol} @ {orderType} • Total {formatMoney(total)}
+              </p>
+            </div>
+
+            <input
+              autoFocus
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+              placeholder="••••••"
+              className="w-full text-center tracking-[0.6em] text-2xl font-bold bg-bg-primary border border-line rounded-2xl py-3.5 outline-none focus:border-gain"
+            />
+            <p className="text-[11px] text-center text-ink-muted">Demo PIN: 123456</p>
+
+            {error && (
+              <div className="p-3 rounded-xl bg-loss/10 border border-loss/30 text-loss text-xs">{error}</div>
+            )}
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                onClick={() => setStep('order')}
+                className="py-3.5 rounded-2xl bg-bg-elevated text-sm font-semibold text-ink-secondary"
+              >
+                Back
+              </button>
+              <button
+                disabled={submitting || pin.length !== 6}
+                onClick={handleConfirm}
+                className={`col-span-2 py-3.5 rounded-2xl font-bold text-sm disabled:opacity-50 ${accentBtn}`}
+              >
+                {submitting ? 'Submitting...' : `Confirm ${side}`}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

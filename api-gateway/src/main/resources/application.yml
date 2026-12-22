@@ -1,0 +1,117 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:redispass}
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:3000"
+              - "http://localhost:5173"
+              - "http://localhost:8080"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+            allowCredentials: true
+            maxAge: 3600
+      default-filters:
+        - name: RequestRateLimiter
+          args:
+            redis-rate-limiter.replenishRate: 30
+            redis-rate-limiter.burstCapacity: 60
+            redis-rate-limiter.requestedTokens: 1
+            key-resolver: "#{@userOrIpKeyResolver}"
+      routes:
+        - id: auth-user-service
+          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/auth/**
+        - id: market-data-service
+          uri: ${MARKET_DATA_URL:http://localhost:8082}
+          predicates:
+            - Path=/api/market/**,/api/watchlist/**
+        - id: order-trading-service
+          uri: ${ORDER_SERVICE_URL:http://localhost:8083}
+          predicates:
+            - Path=/api/orders/**
+        - id: wallet-ledger-service
+          uri: ${WALLET_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/api/wallet/**
+        - id: portfolio-service
+          uri: ${PORTFOLIO_SERVICE_URL:http://localhost:8085}
+          predicates:
+            - Path=/api/portfolio/**
+        # Aggregated OpenAPI docs routes
+        - id: auth-openapi
+          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/v3/api-docs/auth
+          filters:
+            - SetPath=/v3/api-docs
+        - id: market-openapi
+          uri: ${MARKET_DATA_URL:http://localhost:8082}
+          predicates:
+            - Path=/v3/api-docs/market-data
+          filters:
+            - SetPath=/v3/api-docs
+        - id: order-openapi
+          uri: ${ORDER_SERVICE_URL:http://localhost:8083}
+          predicates:
+            - Path=/v3/api-docs/order-trading
+          filters:
+            - SetPath=/v3/api-docs
+        - id: wallet-openapi
+          uri: ${WALLET_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/v3/api-docs/wallet-ledger
+          filters:
+            - SetPath=/v3/api-docs
+        - id: portfolio-openapi
+          uri: ${PORTFOLIO_SERVICE_URL:http://localhost:8085}
+          predicates:
+            - Path=/v3/api-docs/portfolio
+          filters:
+            - SetPath=/v3/api-docs
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    urls:
+      - name: auth
+        url: /v3/api-docs/auth
+      - name: market-data
+        url: /v3/api-docs/market-data
+      - name: order-trading
+        url: /v3/api-docs/order-trading
+      - name: wallet-ledger
+        url: /v3/api-docs/wallet-ledger
+      - name: portfolio
+        url: /v3/api-docs/portfolio
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:stock-exchange-platform-super-secret-jwt-signing-key-2026-dev-only}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never

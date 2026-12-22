@@ -1,0 +1,5 @@
+frontend-react/node_modules
+**/src
+**/.git
+**/*.md
+!frontend-react/nginx.conf
