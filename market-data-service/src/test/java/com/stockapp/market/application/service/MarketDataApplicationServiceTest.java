@@ -74,7 +74,7 @@ class MarketDataApplicationServiceTest {
     void removingLastCashBalanceSignClearsFlagAndSyncsRedis() {
         StockSign t1 = new StockSign(5L, 1L, SignCode.T1, "Level 1",
                 LocalDate.now(), null, true, "admin", Instant.now());
-        Stock stock = new Stock(1L, "KBANK", "Kasikornbank", "Banking", "STOCK", "USD",
+        Stock stock = new Stock(1L, "KBANK", "Kasikornbank", "Banking", "STOCK", "SET", "THB",
                 new BigDecimal("152.00"), new BigDecimal("150.00"), 1000L,
                 TradingStatus.ACTIVE, true, false, new BigDecimal("10.0000"), 0L, Instant.now(), List.of(t1));
 
@@ -93,7 +93,7 @@ class MarketDataApplicationServiceTest {
     }
 
     private Stock baseStock(Long id, String symbol, TradingStatus status, boolean cashOnly) {
-        return new Stock(id, symbol, symbol + " Corp", "Tech", "STOCK", "USD",
+        return new Stock(id, symbol, symbol + " Corp", "Tech", "STOCK", "SET", "THB",
                 new BigDecimal("100.0000"), new BigDecimal("98.0000"), 50000L,
                 status, cashOnly, true, new BigDecimal("1.0000"), 0L, Instant.now(), List.of());
     }

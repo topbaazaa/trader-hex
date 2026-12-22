@@ -26,6 +26,9 @@ public class StockJpaEntity {
     @Column(name = "asset_type", length = 20, nullable = false)
     private String assetType;
 
+    @Column(name = "market", length = 10, nullable = false)
+    private String market;
+
     @Column(name = "currency", length = 10, nullable = false)
     private String currency;
 
@@ -69,6 +72,8 @@ public class StockJpaEntity {
     public void setSector(String sector) { this.sector = sector; }
     public String getAssetType() { return assetType; }
     public void setAssetType(String assetType) { this.assetType = assetType; }
+    public String getMarket() { return market; }
+    public void setMarket(String market) { this.market = market; }
     public String getCurrency() { return currency; }
     public void setCurrency(String currency) { this.currency = currency; }
     public BigDecimal getPrice() { return price; }

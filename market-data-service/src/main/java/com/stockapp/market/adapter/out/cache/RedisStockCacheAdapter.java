@@ -44,6 +44,8 @@ public class RedisStockCacheAdapter implements StockCachePort {
         try {
             Map<String, Object> snapshot = new LinkedHashMap<>();
             snapshot.put("symbol", stock.getSymbol());
+            snapshot.put("market", stock.getMarket());
+            snapshot.put("currency", stock.getCurrency());
             snapshot.put("lastPrice", stock.getPrice());
             snapshot.put("tradingStatus", stock.getTradingStatus().name());
             snapshot.put("cashBalanceOnly", stock.isCashBalanceOnly());
@@ -68,6 +70,7 @@ public class RedisStockCacheAdapter implements StockCachePort {
         fields.put("name", stock.getName());
         fields.put("sector", stock.getSector());
         fields.put("assetType", stock.getAssetType());
+        fields.put("market", stock.getMarket());
         fields.put("currency", stock.getCurrency());
         fields.put("price", stock.getPrice().toPlainString());
         fields.put("previousClose", stock.getPreviousClose().toPlainString());
@@ -111,6 +114,7 @@ public class RedisStockCacheAdapter implements StockCachePort {
                     String.valueOf(data.get("name")),
                     String.valueOf(data.get("sector")),
                     String.valueOf(data.get("assetType")),
+                    String.valueOf(data.getOrDefault("market", "US")),
                     String.valueOf(data.get("currency")),
                     new BigDecimal(String.valueOf(data.get("price"))),
                     new BigDecimal(String.valueOf(data.get("previousClose"))),

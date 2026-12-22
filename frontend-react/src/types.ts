@@ -18,14 +18,36 @@ export interface Stock {
   name: string;
   sector: string;
   assetType: string;
+  market?: string;
   currency: string;
   price: number;
   previousClose: number;
   changeAmount: number;
   changePercent: number;
   volume: number;
-  status: 'ACTIVE' | 'HALT' | 'XD' | 'CASH_BALANCE';
+  status: 'ACTIVE' | 'HALT' | 'XD' | 'CASH_BALANCE' | string;
+  tradingStatus?: string;
+  cashBalanceOnly?: boolean;
+  activeSigns?: string[];
   updatedAt: string;
+}
+
+export interface StockQuote {
+  symbol: string;
+  lastPrice: number;
+  prevClose: number;
+  change: number;
+  changePercent: number;
+  currency: string;
+}
+
+export interface StockCandle {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
 }
 
 export interface PricePoint {

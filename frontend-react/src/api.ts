@@ -6,6 +6,8 @@ import type {
   PortfolioSummary,
   PricePoint,
   Stock,
+  StockCandle,
+  StockQuote,
   Wallet,
 } from './types';
 
@@ -75,6 +77,20 @@ export const api = {
   getHistory: (symbol: string, timeframe: string) =>
     request<PricePoint[]>(
       `/api/market/stocks/${encodeURIComponent(symbol)}/history?timeframe=${timeframe}`,
+      {},
+      false
+    ),
+
+  getExternalQuote: (symbol: string) =>
+    request<StockQuote>(
+      `/api/market/stocks/${encodeURIComponent(symbol)}/quote`,
+      {},
+      false
+    ),
+
+  getCandles: (symbol: string, interval: string, range: string) =>
+    request<StockCandle[]>(
+      `/api/market/stocks/${encodeURIComponent(symbol)}/candles?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`,
       {},
       false
     ),

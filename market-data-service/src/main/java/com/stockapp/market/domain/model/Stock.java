@@ -16,6 +16,7 @@ public class Stock {
     private final String name;
     private final String sector;
     private final String assetType;
+    private final String market;
     private final String currency;
     private BigDecimal price;
     private final BigDecimal previousClose;
@@ -28,8 +29,8 @@ public class Stock {
     private Instant updatedAt;
     private final List<StockSign> activeSigns;
 
-    public Stock(Long id, String symbol, String name, String sector, String assetType, String currency,
-                 BigDecimal price, BigDecimal previousClose, long volume,
+    public Stock(Long id, String symbol, String name, String sector, String assetType, String market,
+                 String currency, BigDecimal price, BigDecimal previousClose, long volume,
                  TradingStatus tradingStatus, boolean cashBalanceOnly, boolean shortSellEligible,
                  BigDecimal parValue, long version, Instant updatedAt, List<StockSign> activeSigns) {
         this.id = id;
@@ -37,6 +38,7 @@ public class Stock {
         this.name = name;
         this.sector = sector;
         this.assetType = assetType;
+        this.market = (market == null || market.isBlank()) ? "US" : market;
         this.currency = currency;
         this.price = price.setScale(4, RoundingMode.HALF_UP);
         this.previousClose = previousClose.setScale(4, RoundingMode.HALF_UP);
@@ -55,6 +57,7 @@ public class Stock {
     public String getName() { return name; }
     public String getSector() { return sector; }
     public String getAssetType() { return assetType; }
+    public String getMarket() { return market; }
     public String getCurrency() { return currency; }
     public BigDecimal getPrice() { return price; }
     public BigDecimal getPreviousClose() { return previousClose; }
@@ -66,6 +69,10 @@ public class Stock {
     public long getVersion() { return version; }
     public Instant getUpdatedAt() { return updatedAt; }
     public List<StockSign> getActiveSigns() { return Collections.unmodifiableList(activeSigns); }
+
+    public boolean isThaiMarket() {
+        return "SET".equalsIgnoreCase(this.market);
+    }
 
     public List<String> getActiveSignCodes() {
         return activeSigns.stream()

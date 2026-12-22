@@ -18,11 +18,13 @@ import { api } from './api';
 import { AuthScreen } from './components/AuthScreen';
 import { CashModal } from './components/CashModal';
 import { OrderSheet } from './components/OrderSheet';
-import { PriceChart } from './components/PriceChart';
+import { StockChart } from './components/StockChart';
 import { Sparkline } from './components/Sparkline';
 import { formatCompact, formatMoney, formatPct, statusBadgeStyle } from './format';
 import { useAuthStore } from './store';
 import type { Stock } from './types';
+
+const SAMPLE_TICKERS = ['SET', 'DELTA', 'PTT', 'ADVANC', 'KBANK', 'AAPL', 'NVDA'];
 
 type Tab = 'home' | 'market' | 'activity';
 
@@ -32,7 +34,6 @@ export default function App() {
 
   const [tab, setTab] = useState<Tab>('home');
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
-  const [timeframe, setTimeframe] = useState<'1D' | '1W' | '1M' | '1Y'>('1D');
   const [rankingTab, setRankingTab] = useState<'gainers' | 'losers' | 'volume'>('gainers');
   const [searchQuery, setSearchQuery] = useState('');
   const [activityTab, setActivityTab] = useState<'orders' | 'ledger'>('orders');
@@ -87,12 +88,15 @@ export default function App() {
     queryFn: () => api.getStock(selectedSymbol!),
     enabled: enabled && Boolean(selectedSymbol),
     refetchInterval: 5000,
+    retry: false,
   });
 
-  const historyQ = useQuery({
-    queryKey: ['history', selectedSymbol, timeframe],
-    queryFn: () => api.getHistory(selectedSymbol!, timeframe),
+  const externalQuoteQ = useQuery({
+    queryKey: ['external-quote', selectedSymbol],
+    queryFn: () => api.getExternalQuote(selectedSymbol!),
     enabled: enabled && Boolean(selectedSymbol),
+    staleTime: 30_000,
+    retry: 1,
   });
 
   const ordersQ = useQuery({
@@ -162,6 +166,14 @@ export default function App() {
   };
 
   const detailStock = detailStockQ.data;
+  const liveQuote = externalQuoteQ.data;
+  const displayPrice = liveQuote?.lastPrice ?? detailStock?.price ?? 0;
+  const displayPrevClose = liveQuote?.prevClose ?? detailStock?.previousClose ?? 0;
+  const displayChange = liveQuote?.change ?? detailStock?.changeAmount ?? 0;
+  const displayChangePct = liveQuote?.changePercent ?? detailStock?.changePercent ?? 0;
+  const displayCurrency = liveQuote?.currency ?? detailStock?.currency ?? 'USD';
+  const detailPositive = Number(displayChangePct) >= 0;
+  const detailSigns = detailStock?.activeSigns ?? [];
   const detailHolding = portfolioQ.data?.holdings.find((h) => h.symbol === selectedSymbol);
 
   const renderStockRow = (s: Stock) => {
@@ -211,7 +223,7 @@ export default function App() {
         )}
 
         {/* STOCK DETAIL VIEW */}
-        {selectedSymbol && detailStock ? (
+        {selectedSymbol ? (
           <div className="flex-1 flex flex-col">
             <header className="flex items-center justify-between p-4 sticky top-0 bg-bg-primary/90 backdrop-blur-md z-20">
               <button
@@ -221,9 +233,19 @@ export default function App() {
                 <ArrowLeft className="w-5 h-5" />
               </button>
               <div className="text-center">
-                <div className="font-bold text-base flex items-center justify-center gap-1.5">
-                  {detailStock.symbol}
-                  {detailStock.status !== 'ACTIVE' && (
+                <div className="font-bold text-base flex items-center justify-center gap-1.5 flex-wrap">
+                  <span>{selectedSymbol}</span>
+                  {detailSigns.map((sign) => (
+                    <span
+                      key={sign}
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${statusBadgeStyle(
+                        sign === 'H' || sign === 'SP' || sign === 'P' ? 'HALT' : sign === 'XD' ? 'XD' : 'CASH_BALANCE'
+                      )}`}
+                    >
+                      {sign}
+                    </span>
+                  ))}
+                  {detailStock && detailSigns.length === 0 && detailStock.status !== 'ACTIVE' && (
                     <span
                       className={`text-[10px] px-1.5 py-0.5 rounded border ${statusBadgeStyle(
                         detailStock.status
@@ -233,88 +255,103 @@ export default function App() {
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-ink-secondary">{detailStock.name}</div>
+                <div className="text-[11px] text-ink-secondary">
+                  {detailStock?.name ?? (liveQuote ? `Live Quote (${displayCurrency})` : 'Loading...')}
+                </div>
               </div>
-              <button
-                onClick={() => toggleWatchlist(detailStock.symbol)}
-                className="p-2 rounded-full bg-bg-card border border-line"
-              >
-                <Star
-                  className={`w-5 h-5 ${
-                    watchlistSet.has(detailStock.symbol)
-                      ? 'fill-amber-400 text-amber-400'
-                      : 'text-ink-secondary'
-                  }`}
-                />
-              </button>
+              {detailStock ? (
+                <button
+                  onClick={() => toggleWatchlist(detailStock.symbol)}
+                  className="p-2 rounded-full bg-bg-card border border-line"
+                >
+                  <Star
+                    className={`w-5 h-5 ${
+                      watchlistSet.has(detailStock.symbol)
+                        ? 'fill-amber-400 text-amber-400'
+                        : 'text-ink-secondary'
+                    }`}
+                  />
+                </button>
+              ) : (
+                <div className="w-9 h-9" />
+              )}
             </header>
 
             <div className="px-4 space-y-4">
+              {/* Quick ticker switcher */}
+              <div className="flex gap-1.5 overflow-x-auto pb-1">
+                {SAMPLE_TICKERS.map((sym) => (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => setSelectedSymbol(sym)}
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold shrink-0 border transition ${
+                      selectedSymbol === sym
+                        ? 'bg-accent/15 border-accent/40 text-accent'
+                        : 'bg-bg-card border-line text-ink-secondary hover:text-ink-primary'
+                    }`}
+                  >
+                    {sym}
+                  </button>
+                ))}
+              </div>
+
               <div>
-                <div className="text-3xl font-bold tabular">{formatMoney(detailStock.price)}</div>
+                <div className="text-3xl font-bold tabular">
+                  {externalQuoteQ.isLoading && !detailStock
+                    ? '—'
+                    : formatMoney(displayPrice, displayCurrency)}
+                </div>
                 <div
                   className={`inline-flex items-center gap-1 text-sm font-semibold mt-1 tabular ${
-                    detailStock.changePercent >= 0 ? 'text-gain' : 'text-loss'
+                    detailPositive ? 'text-gain' : 'text-loss'
                   }`}
                 >
-                  {detailStock.changePercent >= 0 ? (
+                  {detailPositive ? (
                     <TrendingUp className="w-4 h-4" />
                   ) : (
                     <TrendingDown className="w-4 h-4" />
                   )}
-                  {formatMoney(detailStock.changeAmount)} ({formatPct(detailStock.changePercent)})
+                  {displayChange >= 0 ? '+' : ''}
+                  {Number(displayChange).toFixed(2)} ({formatPct(displayChangePct)})
                 </div>
+                {liveQuote && (
+                  <span className="ml-2 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-bg-elevated text-ink-secondary border border-line">
+                    Live • {liveQuote.currency}
+                  </span>
+                )}
               </div>
 
-              <div className="rounded-3xl bg-bg-primary border border-line/70 overflow-hidden pt-2">
-                {historyQ.data && historyQ.data.length > 0 ? (
-                  <PriceChart
-                    data={historyQ.data}
-                    positive={detailStock.changePercent >= 0}
-                  />
-                ) : (
-                  <div className="h-[250px] flex items-center justify-center text-xs text-ink-secondary">
-                    Loading chart...
-                  </div>
-                )}
-                <div className="flex justify-around border-t border-line/60 p-2">
-                  {(['1D', '1W', '1M', '1Y'] as const).map((tf) => (
-                    <button
-                      key={tf}
-                      onClick={() => setTimeframe(tf)}
-                      className={`px-3 py-1 rounded-full text-xs font-bold transition ${
-                        timeframe === tf
-                          ? 'bg-gain/15 text-gain'
-                          : 'text-ink-secondary hover:text-ink-primary'
-                      }`}
-                    >
-                      {tf}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <StockChart symbol={selectedSymbol} positive={detailPositive} />
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
                   <div className="text-[11px] text-ink-secondary">Previous Close</div>
                   <div className="font-bold text-sm mt-0.5 tabular">
-                    {formatMoney(detailStock.previousClose)}
+                    {formatMoney(displayPrevClose, displayCurrency)}
                   </div>
                 </div>
                 <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
                   <div className="text-[11px] text-ink-secondary">Volume</div>
                   <div className="font-bold text-sm mt-0.5 tabular">
-                    {formatCompact(detailStock.volume)}
+                    {detailStock ? formatCompact(detailStock.volume) : '—'}
                   </div>
                 </div>
-                <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
-                  <div className="text-[11px] text-ink-secondary">Sector</div>
-                  <div className="font-bold text-sm mt-0.5">{detailStock.sector}</div>
-                </div>
-                <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
-                  <div className="text-[11px] text-ink-secondary">Asset Type</div>
-                  <div className="font-bold text-sm mt-0.5">{detailStock.assetType}</div>
-                </div>
+                {detailStock && (
+                  <>
+                    <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
+                      <div className="text-[11px] text-ink-secondary">Trading Status</div>
+                      <div className="font-bold text-sm mt-0.5">
+                        {detailStock.tradingStatus ?? detailStock.status}
+                        {detailStock.cashBalanceOnly ? ' (Cash Balance)' : ''}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
+                      <div className="text-[11px] text-ink-secondary">Sector</div>
+                      <div className="font-bold text-sm mt-0.5">{detailStock.sector}</div>
+                    </div>
+                  </>
+                )}
               </div>
 
               {detailHolding && (
@@ -351,20 +388,26 @@ export default function App() {
             </div>
 
             {/* Sticky Buy / Sell Bar */}
-            <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg p-4 bg-bg-primary/95 backdrop-blur-md border-t border-line grid grid-cols-2 gap-3 safe-bottom z-30">
-              <button
-                onClick={() => setOrderSheet({ stock: detailStock, side: 'BUY' })}
-                className="py-3.5 rounded-2xl bg-gain text-bg-primary font-bold text-sm hover:brightness-110 transition"
-              >
-                Buy {detailStock.symbol}
-              </button>
-              <button
-                onClick={() => setOrderSheet({ stock: detailStock, side: 'SELL' })}
-                className="py-3.5 rounded-2xl bg-loss text-white font-bold text-sm hover:brightness-110 transition"
-              >
-                Sell {detailStock.symbol}
-              </button>
-            </div>
+            {detailStock ? (
+              <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg p-4 bg-bg-primary/95 backdrop-blur-md border-t border-line grid grid-cols-2 gap-3 safe-bottom z-30">
+                <button
+                  onClick={() => setOrderSheet({ stock: detailStock, side: 'BUY' })}
+                  className="py-3.5 rounded-2xl bg-gain text-bg-primary font-bold text-sm hover:brightness-110 transition"
+                >
+                  Buy {detailStock.symbol}
+                </button>
+                <button
+                  onClick={() => setOrderSheet({ stock: detailStock, side: 'SELL' })}
+                  className="py-3.5 rounded-2xl bg-loss text-white font-bold text-sm hover:brightness-110 transition"
+                >
+                  Sell {detailStock.symbol}
+                </button>
+              </div>
+            ) : (
+              <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg p-3.5 bg-bg-primary/95 backdrop-blur-md border-t border-line text-center text-xs text-ink-secondary safe-bottom z-30">
+                Viewing live market chart from Yahoo Finance ({selectedSymbol}) — view-only ticker
+              </div>
+            )}
           </div>
         ) : (
           <>
@@ -506,14 +549,45 @@ export default function App() {
               {/* MARKET TAB */}
               {tab === 'market' && (
                 <>
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-ink-secondary absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search symbol or company (e.g. NVDA, AAPL)"
-                      className="w-full bg-bg-card border border-line rounded-2xl pl-10 pr-4 py-3 text-sm outline-none focus:border-gain"
-                    />
+                  <div className="space-y-2.5">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const trimmed = searchQuery.trim().toUpperCase();
+                        if (trimmed) setSelectedSymbol(trimmed);
+                      }}
+                      className="relative"
+                    >
+                      <Search className="w-4 h-4 text-ink-secondary absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search symbol (e.g. SET, DELTA, PTT, AAPL)"
+                        className="w-full bg-bg-card border border-line rounded-2xl pl-10 pr-4 py-3 text-sm outline-none focus:border-gain"
+                      />
+                    </form>
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                      <span className="text-[10px] font-semibold text-ink-muted shrink-0 uppercase">Live:</span>
+                      {SAMPLE_TICKERS.map((sym) => (
+                        <button
+                          key={sym}
+                          type="button"
+                          onClick={() => setSelectedSymbol(sym)}
+                          className="px-3 py-1 rounded-full bg-bg-card border border-line text-[11px] font-bold text-ink-secondary hover:text-gain hover:border-gain/40 shrink-0 transition"
+                        >
+                          {sym}
+                        </button>
+                      ))}
+                    </div>
+                    {searchQuery.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSymbol(searchQuery.trim().toUpperCase())}
+                        className="w-full py-2.5 rounded-2xl bg-accent/15 border border-accent/30 text-accent text-xs font-bold hover:bg-accent/20 transition"
+                      >
+                        Open Live Yahoo Chart for &ldquo;{searchQuery.trim().toUpperCase()}&rdquo;
+                      </button>
+                    )}
                   </div>
 
                   {!searchQuery && (

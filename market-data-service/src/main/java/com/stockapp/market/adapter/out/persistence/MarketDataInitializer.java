@@ -30,18 +30,26 @@ public class MarketDataInitializer {
             if (stockRepository.count() == 0) {
                 Instant now = Instant.now();
                 List<Stock> seeds = List.of(
-                        stock("NVDA", "NVIDIA Corp.", "Semiconductors", "STOCK", "142.85", "138.20", 48_920_000, TradingStatus.ACTIVE, false, true, "0.0100", now),
-                        stock("AAPL", "Apple Inc.", "Technology", "STOCK", "228.40", "225.10", 34_150_000, TradingStatus.ACTIVE, false, true, "0.0001", now),
-                        stock("MSFT", "Microsoft Corp.", "Technology", "STOCK", "432.60", "435.90", 19_480_000, TradingStatus.ACTIVE, false, true, "0.0001", now),
-                        stock("TSLA", "Tesla Inc.", "Automotive", "STOCK", "256.30", "248.00", 62_100_000, TradingStatus.ACTIVE, false, true, "0.0010", now),
-                        stock("AMZN", "Amazon.com Inc.", "E-Commerce", "STOCK", "209.75", "207.25", 28_640_000, TradingStatus.ACTIVE, false, true, "0.0100", now),
-                        stock("DELTA", "Delta Electronics Thailand", "Electronics", "STOCK", "118.50", "114.00", 12_300_000, TradingStatus.ACTIVE, false, true, "0.1000", now),
-                        stock("PTT", "PTT Public Co.", "Energy", "STOCK", "34.75", "35.25", 41_200_000, TradingStatus.ACTIVE, false, true, "1.0000", now),
-                        stock("AOT", "Airports of Thailand", "Transportation", "STOCK", "61.25", "60.50", 22_850_000, TradingStatus.ACTIVE, false, true, "1.0000", now),
-                        stock("KBANK", "Kasikornbank PCL", "Banking", "STOCK", "152.00", "154.50", 15_900_000, TradingStatus.ACTIVE, true, false, "10.0000", now),
-                        stock("ADVANC", "Advanced Info Service", "Telecom", "STOCK", "274.00", "271.00", 9_400_000, TradingStatus.HALT, false, false, "1.0000", now),
-                        stock("SPY", "SPDR S&P 500 ETF", "Index Fund", "ETF", "584.20", "580.90", 54_700_000, TradingStatus.ACTIVE, false, true, "1.0000", now),
-                        stock("QQQ", "Invesco QQQ Trust", "Tech Index ETF", "ETF", "498.80", "494.15", 38_300_000, TradingStatus.ACTIVE, false, true, "1.0000", now)
+                        // US stocks & ETFs
+                        stock("NVDA", "NVIDIA Corp.", "Semiconductors", "STOCK", "US", "USD", "142.85", "138.20", 48_920_000, TradingStatus.ACTIVE, false, true, "0.0100", now),
+                        stock("AAPL", "Apple Inc.", "Technology", "STOCK", "US", "USD", "228.40", "225.10", 34_150_000, TradingStatus.ACTIVE, false, true, "0.0001", now),
+                        stock("MSFT", "Microsoft Corp.", "Technology", "STOCK", "US", "USD", "432.60", "435.90", 19_480_000, TradingStatus.ACTIVE, false, true, "0.0001", now),
+                        stock("TSLA", "Tesla Inc.", "Automotive", "STOCK", "US", "USD", "256.30", "248.00", 62_100_000, TradingStatus.ACTIVE, false, true, "0.0010", now),
+                        stock("AMZN", "Amazon.com Inc.", "E-Commerce", "STOCK", "US", "USD", "209.75", "207.25", 28_640_000, TradingStatus.ACTIVE, false, true, "0.0100", now),
+                        stock("SPY", "SPDR S&P 500 ETF", "Index Fund", "ETF", "US", "USD", "584.20", "580.90", 54_700_000, TradingStatus.ACTIVE, false, true, "1.0000", now),
+                        stock("QQQ", "Invesco QQQ Trust", "Tech Index ETF", "ETF", "US", "USD", "498.80", "494.15", 38_300_000, TradingStatus.ACTIVE, false, true, "1.0000", now),
+                        // Popular Thai stocks (SET / THB) & SET Index
+                        stock("DELTA", "Delta Electronics Thailand", "Electronics", "STOCK", "SET", "THB", "177.50", "177.00", 12_300_000, TradingStatus.ACTIVE, false, true, "0.1000", now),
+                        stock("PTT", "PTT Public Co.", "Energy", "STOCK", "SET", "THB", "34.75", "35.25", 41_200_000, TradingStatus.ACTIVE, false, true, "1.0000", now),
+                        stock("ADVANC", "Advanced Info Service", "Telecom", "STOCK", "SET", "THB", "274.00", "271.00", 9_400_000, TradingStatus.HALT, false, false, "1.0000", now),
+                        stock("KBANK", "Kasikornbank PCL", "Banking", "STOCK", "SET", "THB", "152.00", "154.50", 15_900_000, TradingStatus.ACTIVE, true, false, "10.0000", now),
+                        stock("BBL", "Bangkok Bank PCL", "Banking", "STOCK", "SET", "THB", "151.50", "150.50", 8_500_000, TradingStatus.ACTIVE, false, true, "10.0000", now),
+                        stock("KTB", "Krung Thai Bank PCL", "Banking", "STOCK", "SET", "THB", "21.40", "21.20", 28_400_000, TradingStatus.ACTIVE, false, true, "5.1500", now),
+                        stock("AOT", "Airports of Thailand", "Transportation", "STOCK", "SET", "THB", "61.25", "60.50", 22_850_000, TradingStatus.ACTIVE, false, true, "1.0000", now),
+                        stock("GULF", "Gulf Energy Development PCL", "Energy", "STOCK", "SET", "THB", "58.75", "58.25", 19_200_000, TradingStatus.ACTIVE, false, true, "1.0000", now),
+                        stock("SCB", "SCB X PCL", "Banking", "STOCK", "SET", "THB", "117.00", "116.50", 9_700_000, TradingStatus.ACTIVE, false, true, "10.0000", now),
+                        stock("TRUE", "True Corporation PCL", "Telecom", "STOCK", "SET", "THB", "11.80", "11.70", 52_300_000, TradingStatus.ACTIVE, false, true, "4.0000", now),
+                        stock("SET", "SET Index", "Index", "INDEX", "SET", "THB", "1400.00", "1395.00", 0, TradingStatus.ACTIVE, false, false, "1.0000", now)
                 );
                 for (Stock s : seeds) {
                     Stock saved = stockRepository.save(s);
@@ -58,8 +66,8 @@ public class MarketDataInitializer {
                 UUID demoUser = UUID.fromString("11111111-1111-1111-1111-111111111111");
                 watchlistRepository.add(demoUser, "NVDA");
                 watchlistRepository.add(demoUser, "AAPL");
-                watchlistRepository.add(demoUser, "TSLA");
-                watchlistRepository.add(demoUser, "SPY");
+                watchlistRepository.add(demoUser, "DELTA");
+                watchlistRepository.add(demoUser, "PTT");
             } else {
                 stockRepository.findAll().forEach(stockCache::cacheStock);
             }
@@ -67,10 +75,10 @@ public class MarketDataInitializer {
     }
 
     private Stock stock(String symbol, String name, String sector, String assetType,
-                        String price, String prevClose, long volume,
+                        String market, String currency, String price, String prevClose, long volume,
                         TradingStatus status, boolean cashOnly, boolean shortEligible,
                         String parValue, Instant now) {
-        return new Stock(null, symbol, name, sector, assetType, "USD",
+        return new Stock(null, symbol, name, sector, assetType, market, currency,
                 new BigDecimal(price), new BigDecimal(prevClose), volume,
                 status, cashOnly, shortEligible, new BigDecimal(parValue), 0L, now, List.of());
     }

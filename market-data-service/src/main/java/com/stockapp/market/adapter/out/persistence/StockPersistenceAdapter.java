@@ -47,6 +47,7 @@ public class StockPersistenceAdapter implements StockRepositoryPort {
         entity.setName(stock.getName());
         entity.setSector(stock.getSector());
         entity.setAssetType(stock.getAssetType());
+        entity.setMarket(stock.getMarket());
         entity.setCurrency(stock.getCurrency());
         entity.setPrice(stock.getPrice());
         entity.setPreviousClose(stock.getPreviousClose());
@@ -68,7 +69,7 @@ public class StockPersistenceAdapter implements StockRepositoryPort {
         List<StockSign> signs = e.getId() == null ? List.of() : signRepository.findActiveByStockId(e.getId());
         return new Stock(
                 e.getId(), e.getSymbol(), e.getName(), e.getSector(), e.getAssetType(),
-                e.getCurrency(), e.getPrice(), e.getPreviousClose(), e.getVolume(),
+                e.getMarket(), e.getCurrency(), e.getPrice(), e.getPreviousClose(), e.getVolume(),
                 TradingStatus.valueOf(e.getTradingStatus()), e.isCashBalanceOnly(),
                 e.isShortSellEligible(), e.getParValue(), e.getVersion(), e.getUpdatedAt(), signs
         );

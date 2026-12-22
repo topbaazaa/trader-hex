@@ -147,6 +147,7 @@ public class MarketController {
             String name,
             String sector,
             String assetType,
+            String market,
             String currency,
             BigDecimal price,
             BigDecimal previousClose,
@@ -164,7 +165,7 @@ public class MarketController {
     ) {
         public static StockResponse from(Stock s) {
             return new StockResponse(
-                    s.getId(), s.getSymbol(), s.getName(), s.getSector(), s.getAssetType(), s.getCurrency(),
+                    s.getId(), s.getSymbol(), s.getName(), s.getSector(), s.getAssetType(), s.getMarket(), s.getCurrency(),
                     s.getPrice(), s.getPreviousClose(), s.getChangeAmount(), s.getChangePercent(),
                     s.getVolume(), s.getLegacyStatus(), s.getTradingStatus().name(),
                     s.isCashBalanceOnly(), s.isShortSellEligible(), s.getParValue(),

@@ -30,6 +30,9 @@ security:
   jwt:
     secret: ${JWT_SECRET:stock-exchange-platform-super-secret-jwt-signing-key-2026-dev-only}
 
+clients:
+  yahoo-finance-url: ${YAHOO_FINANCE_URL:https://query1.finance.yahoo.com}
+
 springdoc:
   api-docs:
     path: /v3/api-docs

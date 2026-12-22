@@ -15,7 +15,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MarketDomainException.class)
     public ResponseEntity<Map<String, Object>> handleDomain(MarketDomainException ex) {
         HttpStatus status = switch (ex.getCode()) {
-            case "STOCK_NOT_FOUND", "SIGN_NOT_FOUND" -> HttpStatus.NOT_FOUND;
+            case "STOCK_NOT_FOUND", "SIGN_NOT_FOUND", "EXTERNAL_SYMBOL_NOT_FOUND" -> HttpStatus.NOT_FOUND;
+            case "EXTERNAL_RATE_LIMITED" -> HttpStatus.TOO_MANY_REQUESTS;
+            case "EXTERNAL_MARKET_ERROR" -> HttpStatus.BAD_GATEWAY;
             default -> HttpStatus.BAD_REQUEST;
         };
         return ResponseEntity.status(status).body(Map.of(
