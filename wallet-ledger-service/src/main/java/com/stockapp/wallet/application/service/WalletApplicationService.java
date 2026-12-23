@@ -174,7 +174,7 @@ public class WalletApplicationService implements WalletUseCase {
                 wallet.lock(totalAmount);
                 Wallet saved = walletRepository.save(wallet);
                 walletRepository.appendLedger(new LedgerEntry(
-                        UUID.randomUUID(), userId, "LOCK_BUY", cur.name(), "DEBIT",
+                        UUID.randomUUID(), userId, "ORDER_LOCK", cur.name(), "DEBIT",
                         scale(totalAmount), before, saved.getAvailableBalance(), null,
                         orderId.toString(),
                         "Reserved " + cur.name() + " funds for BUY " + symbol,
@@ -218,18 +218,20 @@ public class WalletApplicationService implements WalletUseCase {
             if ("BUY".equalsIgnoreCase(side)) {
                 BigDecimal totalDebit = scale(executedAmount.add(feeAmount));
                 BigDecimal lockBefore = wallet.getLockedBalance();
+                BigDecimal availBefore = wallet.getAvailableBalance();
                 wallet.settleLockedDebit(reservedAmount);
                 BigDecimal refund = scale(reservedAmount.subtract(totalDebit));
                 if (refund.compareTo(BigDecimal.ZERO) > 0) {
                     wallet.deposit(refund);
                 }
                 Wallet saved = walletRepository.save(wallet);
+                Instant now = Instant.now();
                 walletRepository.appendLedger(new LedgerEntry(
-                        UUID.randomUUID(), userId, "TRADE_BUY", cur.name(), "DEBIT",
+                        UUID.randomUUID(), userId, "BUY_SETTLE", cur.name(), "DEBIT",
                         scale(executedAmount), lockBefore, saved.getLockedBalance(), null,
                         orderId.toString(),
-                        "Executed BUY " + symbol,
-                        Instant.now()
+                        "Settled BUY " + symbol + " from locked funds",
+                        now
                 ));
                 if (feeAmount.compareTo(BigDecimal.ZERO) > 0) {
                     walletRepository.appendLedger(new LedgerEntry(
@@ -237,7 +239,16 @@ public class WalletApplicationService implements WalletUseCase {
                             scale(feeAmount), saved.getAvailableBalance(), saved.getAvailableBalance(), null,
                             orderId.toString(),
                             "Commission fee BUY " + symbol,
-                            Instant.now()
+                            now
+                    ));
+                }
+                if (refund.compareTo(BigDecimal.ZERO) > 0) {
+                    walletRepository.appendLedger(new LedgerEntry(
+                            UUID.randomUUID(), userId, "ORDER_REFUND", cur.name(), "CREDIT",
+                            refund, availBefore, saved.getAvailableBalance(), null,
+                            orderId.toString(),
+                            "Price improvement refund for BUY " + symbol,
+                            now
                     ));
                 }
             } else {
@@ -274,7 +285,7 @@ public class WalletApplicationService implements WalletUseCase {
             wallet.unlock(reservedAmount);
             Wallet saved = walletRepository.save(wallet);
             walletRepository.appendLedger(new LedgerEntry(
-                    UUID.randomUUID(), userId, "UNLOCK_BUY", cur.name(), "CREDIT",
+                    UUID.randomUUID(), userId, "ORDER_UNLOCK", cur.name(), "CREDIT",
                     scale(reservedAmount), before, saved.getAvailableBalance(), null,
                     orderId.toString(),
                     "Released " + cur.name() + " funds for cancelled BUY " + symbol,

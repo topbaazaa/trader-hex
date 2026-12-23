@@ -9,6 +9,7 @@ import com.stockapp.order.domain.model.OrderExecution;
 import com.stockapp.order.domain.model.StockSnapshot;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -237,6 +238,47 @@ public class OrderApplicationService implements OrderUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<UUID> findOpenLimitOrderIds() {
+        return orderRepository.findOpenLimitOrders().stream()
+                .map(Order::getId)
+                .toList();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean tryMatchLimitOrder(UUID orderId) {
+        Order order = orderRepository.findById(orderId).orElse(null);
+        if (order == null || order.getStatus() != Order.Status.OPEN || order.getOrderType() != Order.OrderType.LIMIT) {
+            return false;
+        }
+        if (order.getLimitPrice() == null || order.getLimitPrice().compareTo(BigDecimal.ZERO) <= 0) {
+            return false;
+        }
+
+        // Skip halted/suspended stocks
+        StockSnapshot snapshot = snapshotCache.getSnapshot(order.getSymbol())
+                .orElseGet(() -> marketDataClient.getStockSnapshot(order.getSymbol()));
+        if (!snapshot.isTradable()) {
+            return false;
+        }
+
+        // Pull freshest quote from Redis market:quote:{symbol}, falling back to market:stock:{symbol}
+        BigDecimal marketPrice = snapshotCache.getLiveQuotePrice(order.getSymbol())
+                .orElse(snapshot.lastPrice());
+        if (marketPrice == null || marketPrice.compareTo(BigDecimal.ZERO) <= 0) {
+            return false;
+        }
+
+        if (!isLimitPriceCrossed(order, marketPrice)) {
+            return false;
+        }
+
+        executeMatch(order, marketPrice);
+        return true;
+    }
+
+    @Override
     @Transactional
     public void handleReservationSucceeded(String eventId, UUID orderId) {
         if (!outbox.markEventProcessed(eventId)) {
@@ -249,53 +291,67 @@ public class OrderApplicationService implements OrderUseCase {
         // Always pull latest server-side price from Redis at execution time
         StockSnapshot snapshot = snapshotCache.getSnapshot(order.getSymbol())
                 .orElseGet(() -> marketDataClient.getStockSnapshot(order.getSymbol()));
-        BigDecimal marketPrice = snapshot.lastPrice();
+        BigDecimal marketPrice = snapshotCache.getLiveQuotePrice(order.getSymbol())
+                .orElse(snapshot.lastPrice());
 
         boolean shouldMatch = order.getOrderType() == Order.OrderType.MARKET
-                || (order.getSide() == Order.Side.BUY && order.getLimitPrice().compareTo(marketPrice) >= 0)
-                || (order.getSide() == Order.Side.SELL && order.getLimitPrice().compareTo(marketPrice) <= 0);
+                || (snapshot.isTradable() && isLimitPriceCrossed(order, marketPrice));
 
         if (shouldMatch) {
             BigDecimal execPrice = order.getOrderType() == Order.OrderType.MARKET
                     ? order.getEstimatedPrice()
                     : marketPrice;
-            BigDecimal execAmount = execPrice.multiply(order.getQuantity()).setScale(4, RoundingMode.HALF_UP);
-            BigDecimal feeAmount = execAmount.multiply(feeRate).setScale(4, RoundingMode.HALF_UP);
-            BigDecimal vatAmount = feeAmount.multiply(vatRate).setScale(4, RoundingMode.HALF_UP);
-
-            order.markMatched(execPrice);
-            Order saved = orderRepository.save(order);
-
-            executionRepository.save(new OrderExecution(
-                    UUID.randomUUID(),
-                    saved.getId(),
-                    saved.getQuantity(),
-                    execPrice,
-                    feeAmount,
-                    vatAmount,
-                    Instant.now()
-            ));
-
-            Map<String, String> payload = new LinkedHashMap<>();
-            payload.put("eventId", UUID.randomUUID().toString());
-            payload.put("orderId", saved.getId().toString());
-            payload.put("userId", saved.getUserId().toString());
-            payload.put("symbol", saved.getSymbol());
-            payload.put("market", saved.getMarket());
-            payload.put("currency", saved.getCurrency());
-            payload.put("side", saved.getSide().name());
-            payload.put("quantity", saved.getQuantity().toPlainString());
-            payload.put("executedPrice", execPrice.toPlainString());
-            payload.put("executedAmount", execAmount.toPlainString());
-            payload.put("reservedAmount", saved.getTotalAmount().toPlainString());
-            payload.put("feeAmount", feeAmount.toPlainString());
-            payload.put("vatAmount", vatAmount.toPlainString());
-            payload.put("occurredAt", Instant.now().toString());
-            outbox.enqueue("order.matched", saved.getId().toString(), payload);
+            executeMatch(order, execPrice);
         } else {
             order.markOpen();
             orderRepository.save(order);
         }
+    }
+
+    private boolean isLimitPriceCrossed(Order order, BigDecimal marketPrice) {
+        if (order.getLimitPrice() == null || marketPrice == null) {
+            return false;
+        }
+        if (order.getSide() == Order.Side.BUY) {
+            return marketPrice.compareTo(order.getLimitPrice()) <= 0;
+        }
+        return marketPrice.compareTo(order.getLimitPrice()) >= 0;
+    }
+
+    private void executeMatch(Order order, BigDecimal execPrice) {
+        BigDecimal execAmount = execPrice.multiply(order.getQuantity()).setScale(4, RoundingMode.HALF_UP);
+        BigDecimal feeAmount = execAmount.multiply(feeRate).setScale(4, RoundingMode.HALF_UP);
+        BigDecimal vatAmount = feeAmount.multiply(vatRate).setScale(4, RoundingMode.HALF_UP);
+
+        order.markMatched(execPrice);
+        Order saved = orderRepository.save(order);
+
+        executionRepository.save(new OrderExecution(
+                UUID.randomUUID(),
+                saved.getId(),
+                saved.getQuantity(),
+                execPrice,
+                feeAmount,
+                vatAmount,
+                Instant.now()
+        ));
+
+        Map<String, String> payload = new LinkedHashMap<>();
+        payload.put("eventId", UUID.randomUUID().toString());
+        payload.put("orderId", saved.getId().toString());
+        payload.put("userId", saved.getUserId().toString());
+        payload.put("symbol", saved.getSymbol());
+        payload.put("market", saved.getMarket());
+        payload.put("currency", saved.getCurrency());
+        payload.put("side", saved.getSide().name());
+        payload.put("quantity", saved.getQuantity().toPlainString());
+        payload.put("executedPrice", execPrice.toPlainString());
+        payload.put("executedAmount", execAmount.toPlainString());
+        payload.put("reservedAmount", saved.getTotalAmount().toPlainString());
+        payload.put("feeAmount", feeAmount.toPlainString());
+        payload.put("vatAmount", vatAmount.toPlainString());
+        payload.put("occurredAt", Instant.now().toString());
+        outbox.enqueue("order.matched", saved.getId().toString(), payload);
     }
 
     @Override

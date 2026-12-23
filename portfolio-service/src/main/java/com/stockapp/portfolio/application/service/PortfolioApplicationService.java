@@ -229,6 +229,14 @@ public class PortfolioApplicationService implements PortfolioUseCase {
     @Transactional
     public void handleOrderMatched(String eventId, UUID orderId, UUID userId, String symbol,
                                    String market, String currency, String side, BigDecimal quantity, BigDecimal price) {
+        handleOrderMatched(eventId, orderId, userId, symbol, market, currency, side, quantity, price, ZERO_MONEY);
+    }
+
+    @Override
+    @Transactional
+    public void handleOrderMatched(String eventId, UUID orderId, UUID userId, String symbol,
+                                   String market, String currency, String side, BigDecimal quantity,
+                                   BigDecimal price, BigDecimal feeAmount) {
         if (!outbox.markEventProcessed(eventId)) {
             return;
         }
@@ -261,7 +269,7 @@ public class PortfolioApplicationService implements PortfolioUseCase {
                 resolvedCurrency,
                 quantity.setScale(8, RoundingMode.DOWN),
                 scaleMoney(price),
-                ZERO_MONEY,
+                scaleMoney(feeAmount),
                 tradeRealized,
                 orderId.toString(),
                 desc,

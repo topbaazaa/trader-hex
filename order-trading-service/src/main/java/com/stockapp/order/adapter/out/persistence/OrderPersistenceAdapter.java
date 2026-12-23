@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stockapp.order.application.port.out.OrderRepositoryPort;
 import com.stockapp.order.domain.model.AccountType;
 import com.stockapp.order.domain.model.Order;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -44,6 +45,16 @@ public class OrderPersistenceAdapter implements OrderRepositoryPort {
                 .map(this::toDomain).toList();
     }
 
+    @Override
+    public List<Order> findOpenLimitOrders() {
+        return repository.findByStatusAndOrderTypeOrderByCreatedAtAsc(
+                        Order.Status.OPEN.name(),
+                        Order.OrderType.LIMIT.name()
+                ).stream()
+                .map(this::toDomain)
+                .toList();
+    }
+
     private Order toDomain(OrderJpaEntity e) {
         List<String> signs = List.of();
         if (e.getAppliedSignsJson() != null && !e.getAppliedSignsJson().isBlank()) {
@@ -66,7 +77,11 @@ public class OrderPersistenceAdapter implements OrderRepositoryPort {
     }
 
     private OrderJpaEntity toEntity(Order o) {
-        OrderJpaEntity e = repository.findById(o.getId().toString()).orElseGet(OrderJpaEntity::new);
+        Optional<OrderJpaEntity> existingOpt = repository.findById(o.getId().toString());
+        if (existingOpt.isPresent() && existingOpt.get().getVersion() != o.getVersion()) {
+            throw new ObjectOptimisticLockingFailureException(OrderJpaEntity.class, o.getId().toString());
+        }
+        OrderJpaEntity e = existingOpt.orElseGet(OrderJpaEntity::new);
         e.setId(o.getId().toString());
         e.setUserId(o.getUserId().toString());
         e.setSymbol(o.getSymbol());

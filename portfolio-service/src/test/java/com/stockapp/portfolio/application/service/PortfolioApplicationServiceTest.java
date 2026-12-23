@@ -26,6 +26,7 @@ class PortfolioApplicationServiceTest {
     private BigDecimal usdThbRate;
     private WalletClientPort.WalletBalances walletBalances;
     private List<PortfolioHistoryItem> savedHistory;
+    private List<String> outboxTopics;
     private PortfolioApplicationService service;
 
     @BeforeEach
@@ -36,6 +37,7 @@ class PortfolioApplicationServiceTest {
         walletBalances = new WalletClientPort.WalletBalances(
                 BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
         savedHistory = new ArrayList<>();
+        outboxTopics = new ArrayList<>();
 
         HoldingRepositoryPort holdingRepo = new HoldingRepositoryPort() {
             @Override
@@ -81,7 +83,7 @@ class PortfolioApplicationServiceTest {
 
             @Override
             public void enqueue(String topic, String aggregateKey, Object payload) {
-                // no-op for unit test
+                outboxTopics.add(topic);
             }
         };
 
@@ -168,7 +170,7 @@ class PortfolioApplicationServiceTest {
     }
 
     @Test
-    void handleOrderMatched_sellRecordsRealizedPnlHistory() {
+    void handleOrderMatched_sellRecordsFeeAndRealizedPnlHistory() {
         UUID orderId = UUID.randomUUID();
         storedHoldings.add(new Holding(
                 userId, "PTT", "SET", "THB",
@@ -177,13 +179,40 @@ class PortfolioApplicationServiceTest {
         ));
 
         service.handleOrderMatched("evt-1", orderId, userId, "PTT", "SET", "THB",
-                "SELL", new BigDecimal("100"), new BigDecimal("40.0000"));
+                "SELL", new BigDecimal("100"), new BigDecimal("40.0000"), new BigDecimal("6.0000"));
 
         assertEquals(1, savedHistory.size());
         PortfolioHistoryItem saved = savedHistory.getFirst();
         assertEquals("SELL", saved.eventType());
         assertEquals("PTT", saved.symbol());
         assertEquals(0, new BigDecimal("500.0000").compareTo(saved.realizedPnL()));
+        assertEquals(0, new BigDecimal("6.0000").compareTo(saved.feeAmount()));
+        assertEquals(0, new BigDecimal("0").compareTo(storedHoldings.getFirst().getLockedQuantity()));
+        assertEquals(0, new BigDecimal("400").compareTo(storedHoldings.getFirst().getQuantity()));
+    }
+
+    @Test
+    void handleOrderCreated_andCancelled_lockAndUnlockSharesProperly() {
+        UUID orderId = UUID.randomUUID();
+        storedHoldings.add(new Holding(
+                userId, "DELTA", "SET", "THB",
+                new BigDecimal("200"), BigDecimal.ZERO,
+                new BigDecimal("150.0000"), BigDecimal.ZERO, Instant.now()
+        ));
+
+        service.handleOrderCreated("evt-fail", UUID.randomUUID(), userId, "DELTA", "SET", "THB",
+                "SELL", new BigDecimal("300"));
+        assertEquals("portfolio.shares-reservation-failed", outboxTopics.getLast());
+
+        service.handleOrderCreated("evt-ok", orderId, userId, "DELTA", "SET", "THB",
+                "SELL", new BigDecimal("100"));
+        assertEquals("portfolio.shares-reserved", outboxTopics.getLast());
+        assertEquals(0, new BigDecimal("100").compareTo(storedHoldings.getFirst().getQuantity()));
+        assertEquals(0, new BigDecimal("100").compareTo(storedHoldings.getFirst().getLockedQuantity()));
+
+        service.handleOrderCancelled("evt-cancel", orderId, userId, "DELTA", "SELL", new BigDecimal("100"));
+        assertEquals(0, new BigDecimal("200").compareTo(storedHoldings.getFirst().getQuantity()));
+        assertEquals(0, new BigDecimal("0").compareTo(storedHoldings.getFirst().getLockedQuantity()));
     }
 
     @Test

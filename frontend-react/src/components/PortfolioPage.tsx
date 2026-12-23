@@ -12,18 +12,21 @@ import {
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { api } from '../api';
 import { formatMoney, formatPct, statusBadgeStyle } from '../format';
+import { useThemeStore } from '../store';
 import type { HoldingItem, Order, Stock } from '../types';
+import { CancelOrderModal } from './CancelOrderModal';
 
 interface PortfolioPageProps {
   orders: Order[];
   watchlist: Stock[];
+  currentPriceMap: Record<string, number>;
   usdThbFallback: number;
   onSelectSymbol: (symbol: string) => void;
   onTradeSymbol: (symbol: string, side: 'BUY' | 'SELL') => void;
   onOpenCash: (mode: 'deposit' | 'withdraw', currency: 'THB' | 'USD') => void;
   onOpenWallet: () => void;
   onOpenMarkets: () => void;
-  onCancelOrder: (id: string) => void;
+  onCancelOrder: (id: string) => Promise<void>;
   renderWatchlistRow: (stock: Stock) => React.ReactNode;
 }
 
@@ -62,6 +65,7 @@ function signBadgeClass(sign: string): string {
 export const PortfolioPage: React.FC<PortfolioPageProps> = ({
   orders,
   watchlist,
+  currentPriceMap,
   usdThbFallback,
   onSelectSymbol,
   onTradeSymbol,
@@ -80,6 +84,9 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
   });
   const [marketFilter, setMarketFilter] = useState<'ALL' | 'SET' | 'US'>('ALL');
   const [activityTab, setActivityTab] = useState<'open' | 'history'>('open');
+  const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
+  const theme = useThemeStore((s) => s.theme);
+  const isDark = theme === 'dark';
 
   const toggleHidden = () => {
     setHidden((prev) => {
@@ -160,7 +167,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
   return (
     <div className="space-y-6">
       {/* ZONE 1: HERO SUMMARY CARD */}
-      <section className="rounded-3xl bg-gradient-to-br from-bg-card via-bg-elevated to-[#0F1B14] border border-line p-5 md:p-6">
+      <section className="rounded-3xl bg-gradient-to-br from-bg-card via-bg-card to-gain/10 border border-line p-5 md:p-6 shadow-sm">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 text-xs text-ink-secondary">
             <span>Total Net Worth (มูลค่ารวมสุทธิ THB)</span>
@@ -312,11 +319,11 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                         'Value',
                       ]}
                       contentStyle={{
-                        backgroundColor: '#161B22',
-                        borderColor: '#2A3441',
+                        backgroundColor: isDark ? '#161B22' : '#FFFFFF',
+                        borderColor: isDark ? '#2A3441' : '#DDE3EC',
                         borderRadius: '12px',
                         fontSize: '12px',
-                        color: '#E6EDF3',
+                        color: isDark ? '#E6EDF3' : '#0F172A',
                       }}
                     />
                   </PieChart>
@@ -653,49 +660,80 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {openOrders.map((o) => (
-                <div key={o.id} className="p-4 rounded-2xl bg-bg-card border border-line space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                          o.side === 'BUY' ? 'bg-gain/15 text-gain' : 'bg-loss/15 text-loss'
-                        }`}
+              {openOrders.map((o) => {
+                const livePrice = currentPriceMap[o.symbol];
+                const limitOrEst = o.limitPrice ?? o.estimatedPrice;
+                const isBuy = o.side === 'BUY';
+                return (
+                  <div key={o.id} className="p-4 rounded-2xl bg-bg-card border border-line space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSelectSymbol(o.symbol)}
+                        className="flex items-center gap-2 hover:opacity-85 transition"
                       >
-                        {o.side}
-                      </span>
-                      <span className="font-bold text-sm">{o.symbol}</span>
-                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-bg-elevated text-ink-secondary border border-line">
-                        {o.market}
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                            isBuy ? 'bg-gain/15 text-gain' : 'bg-loss/15 text-loss'
+                          }`}
+                        >
+                          {o.side}
+                        </span>
+                        <span className="font-bold text-sm">{o.symbol}</span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-bg-elevated text-ink-secondary border border-line">
+                          {o.orderType}
+                        </span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-bg-elevated text-ink-secondary border border-line">
+                          {o.market}
+                        </span>
+                      </button>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${statusBadgeStyle(o.status)}`}>
+                        {o.status}
                       </span>
                     </div>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${statusBadgeStyle(o.status)}`}>
-                      {o.status}
-                    </span>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs tabular bg-bg-primary/60 border border-line/60 rounded-xl p-2.5">
+                      <div>
+                        <div className="text-[10px] text-ink-muted">Limit Price</div>
+                        <div className="font-bold text-accent">{formatMoney(limitOrEst, o.currency)}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] text-ink-muted">Current Price</div>
+                        <div className="font-semibold">
+                          {livePrice ? formatMoney(livePrice, o.currency) : '—'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-ink-muted">Quantity</div>
+                        <div className="font-semibold">{formatShares(o.quantity, o.market)} sh</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] text-ink-muted">
+                          {isBuy ? 'Locked Funds' : 'Locked Shares'}
+                        </div>
+                        <div className="font-bold text-amber-400">
+                          {isBuy
+                            ? moneyOrMask(o.totalAmount, o.currency)
+                            : `${formatShares(o.quantity, o.market)} sh`}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-between items-center pt-0.5">
+                      <span className="text-[10px] text-ink-muted">
+                        {new Date(o.createdAt).toLocaleString()}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCancelTarget(o)}
+                        className="px-3 py-1 rounded-lg bg-loss/15 border border-loss/30 text-xs font-bold text-loss hover:bg-loss/25 transition"
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex justify-between text-xs text-ink-secondary tabular">
-                    <span>
-                      {formatShares(o.quantity, o.market)} sh @{' '}
-                      {formatMoney(o.limitPrice ?? o.estimatedPrice, o.currency)}
-                    </span>
-                    <span className="font-semibold text-ink-primary">
-                      {formatMoney(o.totalAmount, o.currency)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center pt-1">
-                    <span className="text-[10px] text-ink-muted">
-                      {new Date(o.createdAt).toLocaleString()}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onCancelOrder(o.id)}
-                      className="text-xs font-bold text-loss hover:underline"
-                    >
-                      Cancel Order
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )
         ) : (
@@ -787,6 +825,14 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
           )}
         </div>
       </section>
+      {cancelTarget && (
+        <CancelOrderModal
+          order={cancelTarget}
+          currentPrice={currentPriceMap[cancelTarget.symbol]}
+          onClose={() => setCancelTarget(null)}
+          onConfirm={onCancelOrder}
+        />
+      )}
     </div>
   );
 };

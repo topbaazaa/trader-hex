@@ -7,14 +7,17 @@ import {
   Clock,
   Home,
   LogOut,
+  Moon,
   Search,
   Star,
+  Sun,
   TrendingDown,
   TrendingUp,
   Wallet as WalletIcon,
 } from 'lucide-react';
 import { api } from './api';
 import { AuthScreen } from './components/AuthScreen';
+import { CancelOrderModal } from './components/CancelOrderModal';
 import { CashModal } from './components/CashModal';
 import { OrderSheet } from './components/OrderSheet';
 import { PortfolioPage } from './components/PortfolioPage';
@@ -22,8 +25,8 @@ import { Sparkline } from './components/Sparkline';
 import { StockChart } from './components/StockChart';
 import { WalletView } from './components/WalletView';
 import { formatCompact, formatMoney, formatPct, statusBadgeStyle } from './format';
-import { useAuthStore } from './store';
-import type { Stock } from './types';
+import { useAuthStore, useThemeStore } from './store';
+import type { Order, Stock } from './types';
 
 const SAMPLE_TICKERS = ['SET', 'DELTA', 'PTT', 'ADVANC', 'KBANK', 'AAPL', 'NVDA'];
 
@@ -38,6 +41,7 @@ type Tab = 'home' | 'market' | 'wallet' | 'activity';
 
 export default function App() {
   const { user, accessToken, clearSession } = useAuthStore();
+  const { theme, toggleTheme } = useThemeStore();
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<Tab>('home');
@@ -47,6 +51,7 @@ export default function App() {
   const [activityTab, setActivityTab] = useState<'orders' | 'ledger'>('orders');
   const [orderSheet, setOrderSheet] = useState<{ stock: Stock; side: 'BUY' | 'SELL' } | null>(null);
   const [cashModal, setCashModal] = useState<{ mode: 'deposit' | 'withdraw'; currency: 'THB' | 'USD' } | null>(null);
+  const [cancelOrderTarget, setCancelOrderTarget] = useState<Order | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -133,6 +138,17 @@ export default function App() {
     [watchlistQ.data]
   );
 
+  const currentPriceMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const s of stocksQ.data ?? []) {
+      map[s.symbol] = Number(s.price);
+    }
+    for (const s of watchlistQ.data ?? []) {
+      if (map[s.symbol] === undefined) map[s.symbol] = Number(s.price);
+    }
+    return map;
+  }, [stocksQ.data, watchlistQ.data]);
+
   if (!accessToken || !user) {
     return <AuthScreen />;
   }
@@ -214,6 +230,9 @@ export default function App() {
   const detailPositive = Number(displayChangePct) >= 0;
   const detailSigns = detailStock?.activeSigns ?? [];
   const detailHolding = portfolioQ.data?.holdings.find((h) => h.symbol === selectedSymbol);
+  const detailOpenOrders = (ordersQ.data ?? []).filter(
+    (o) => o.symbol === selectedSymbol && (o.status === 'OPEN' || o.status === 'PENDING')
+  );
   const detailIsSet = detailStock?.market === 'SET' || displayCurrency === 'THB';
   const detailWallet = detailIsSet ? thbWallet : usdWallet;
 
@@ -346,11 +365,26 @@ export default function App() {
         </div>
 
         {/* User Footer */}
-        <div className="pt-4 border-t border-line/70 space-y-3">
+        <div className="pt-4 border-t border-line/70 space-y-2.5">
           <div className="px-1">
             <div className="text-sm font-semibold truncate">{user.fullName}</div>
             <div className="text-[11px] text-ink-secondary truncate">{user.email}</div>
           </div>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-bg-primary border border-line text-xs font-semibold text-ink-secondary hover:text-ink-primary hover:border-accent/40 transition"
+          >
+            {theme === 'dark' ? (
+              <>
+                <Sun className="w-3.5 h-3.5 text-amber-400" /> Light Mode
+              </>
+            ) : (
+              <>
+                <Moon className="w-3.5 h-3.5 text-accent" /> Dark Mode
+              </>
+            )}
+          </button>
           <button
             onClick={handleLogout}
             className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-bg-primary border border-line text-xs font-semibold text-ink-secondary hover:text-loss hover:border-loss/40 transition"
@@ -393,14 +427,24 @@ export default function App() {
             })}
           </nav>
 
-          <button
-            onClick={handleLogout}
-            title="Logout"
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-bg-primary border border-line text-xs font-semibold text-ink-secondary hover:text-loss transition"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="max-w-[90px] truncate">{user.fullName}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="p-2 rounded-xl bg-bg-primary border border-line text-ink-secondary hover:text-ink-primary transition"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-accent" />}
+            </button>
+            <button
+              onClick={handleLogout}
+              title="Logout"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-bg-primary border border-line text-xs font-semibold text-ink-secondary hover:text-loss transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="max-w-[90px] truncate">{user.fullName}</span>
+            </button>
+          </div>
         </header>
 
         {/* STOCK DETAIL VIEW */}
@@ -443,23 +487,33 @@ export default function App() {
                 </div>
               </div>
 
-              {detailStock && (
+              <div className="flex items-center gap-2">
                 <button
-                  onClick={() => toggleWatchlist(detailStock.symbol)}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-bg-card border border-line hover:bg-bg-elevated transition text-xs font-semibold"
+                  type="button"
+                  onClick={toggleTheme}
+                  title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                  className="lg:hidden p-2 rounded-full bg-bg-card border border-line text-ink-secondary hover:text-ink-primary transition"
                 >
-                  <Star
-                    className={`w-4 h-4 ${
-                      watchlistSet.has(detailStock.symbol)
-                        ? 'fill-amber-400 text-amber-400'
-                        : 'text-ink-secondary'
-                    }`}
-                  />
-                  <span className="hidden sm:inline">
-                    {watchlistSet.has(detailStock.symbol) ? 'Watching' : 'Watch'}
-                  </span>
+                  {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-accent" />}
                 </button>
-              )}
+                {detailStock && (
+                  <button
+                    onClick={() => toggleWatchlist(detailStock.symbol)}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-bg-card border border-line hover:bg-bg-elevated transition text-xs font-semibold"
+                  >
+                    <Star
+                      className={`w-4 h-4 ${
+                        watchlistSet.has(detailStock.symbol)
+                          ? 'fill-amber-400 text-amber-400'
+                          : 'text-ink-secondary'
+                      }`}
+                    />
+                    <span className="hidden sm:inline">
+                      {watchlistSet.has(detailStock.symbol) ? 'Watching' : 'Watch'}
+                    </span>
+                  </button>
+                )}
+              </div>
             </header>
 
             <div className="flex lg:hidden gap-1.5 overflow-x-auto pb-3">
@@ -537,6 +591,74 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+
+                {/* Open Orders for this stock */}
+                {detailOpenOrders.length > 0 && (
+                  <div className="p-4 md:p-5 rounded-3xl bg-bg-card border border-line space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold">
+                        Open Orders ({selectedSymbol})
+                      </h3>
+                      <span className="text-[11px] text-ink-secondary tabular">
+                        {detailOpenOrders.length} active
+                      </span>
+                    </div>
+                    <div className="divide-y divide-line/60">
+                      {detailOpenOrders.map((o) => {
+                        const isBuy = o.side === 'BUY';
+                        return (
+                          <div
+                            key={o.id}
+                            className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3 flex-wrap"
+                          >
+                            <div className="space-y-0.5 text-xs tabular">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                    isBuy ? 'bg-gain/15 text-gain' : 'bg-loss/15 text-loss'
+                                  }`}
+                                >
+                                  {o.side}
+                                </span>
+                                <span className="font-bold text-accent">
+                                  Limit {formatMoney(o.limitPrice ?? o.estimatedPrice, o.currency)}
+                                </span>
+                                <span className="text-ink-muted">vs</span>
+                                <span>{formatMoney(displayPrice, displayCurrency)}</span>
+                                <span
+                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${statusBadgeStyle(
+                                    o.status
+                                  )}`}
+                                >
+                                  {o.status}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-ink-secondary">
+                                Qty{' '}
+                                {o.market === 'SET'
+                                  ? Math.floor(Number(o.quantity))
+                                  : Number(o.quantity).toFixed(6)}{' '}
+                                • Locked:{' '}
+                                <span className="text-amber-400 font-semibold">
+                                  {isBuy
+                                    ? formatMoney(o.totalAmount, o.currency)
+                                    : `${o.market === 'SET' ? Math.floor(Number(o.quantity)) : Number(o.quantity).toFixed(6)} sh`}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setCancelOrderTarget(o)}
+                              className="px-3 py-1.5 rounded-lg bg-loss/15 border border-loss/30 text-xs font-bold text-loss hover:bg-loss/25 transition"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Right Trade Panel (Desktop/Laptop) */}
@@ -668,13 +790,23 @@ export default function App() {
                 <p className="text-xs text-ink-secondary">Welcome back,</p>
                 <h1 className="text-lg font-bold tracking-tight">{user.fullName}</h1>
               </div>
-              <button
-                onClick={handleLogout}
-                title="Logout"
-                className="p-2.5 rounded-full bg-bg-card border border-line text-ink-secondary hover:text-loss transition"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                  className="p-2.5 rounded-full bg-bg-card border border-line text-ink-secondary hover:text-ink-primary transition"
+                >
+                  {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-accent" />}
+                </button>
+                <button
+                  onClick={handleLogout}
+                  title="Logout"
+                  className="p-2.5 rounded-full bg-bg-card border border-line text-ink-secondary hover:text-loss transition"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
             </header>
 
             <main className="w-full max-w-6xl mx-auto px-4 md:px-6 lg:px-8 pt-2 md:pt-6 space-y-6 flex-1">
@@ -715,6 +847,7 @@ export default function App() {
                 <PortfolioPage
                   orders={ordersQ.data ?? []}
                   watchlist={watchlistQ.data ?? []}
+                  currentPriceMap={currentPriceMap}
                   usdThbFallback={usdThbRate}
                   onSelectSymbol={(sym) => setSelectedSymbol(sym)}
                   onTradeSymbol={handleTradeSymbol}
@@ -904,7 +1037,7 @@ export default function App() {
 
                             {(o.status === 'OPEN' || o.status === 'PENDING') && (
                               <button
-                                onClick={() => handleCancelOrder(o.id)}
+                                onClick={() => setCancelOrderTarget(o)}
                                 className="text-xs font-semibold text-loss hover:underline"
                               >
                                 Cancel Order
@@ -1021,6 +1154,19 @@ export default function App() {
               );
               refreshAll();
             }}
+          />
+        )}
+        {/* Cancel Order Confirmation Modal */}
+        {cancelOrderTarget && (
+          <CancelOrderModal
+            order={cancelOrderTarget}
+            currentPrice={
+              cancelOrderTarget.symbol === selectedSymbol
+                ? Number(displayPrice)
+                : currentPriceMap[cancelOrderTarget.symbol]
+            }
+            onClose={() => setCancelOrderTarget(null)}
+            onConfirm={handleCancelOrder}
           />
         )}
       </div>

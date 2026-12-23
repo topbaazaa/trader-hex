@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { BarChart3, ShieldCheck, TrendingUp, Zap } from 'lucide-react';
+import { BarChart3, Moon, ShieldCheck, Sun, TrendingUp, Zap } from 'lucide-react';
 import { api } from '../api';
-import { useAuthStore } from '../store';
+import { useAuthStore, useThemeStore } from '../store';
 
 export const AuthScreen: React.FC = () => {
   const setSession = useAuthStore((s) => s.setSession);
+  const { theme, toggleTheme } = useThemeStore();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('demo@stockapp.io');
   const [password, setPassword] = useState('Demo@1234');
@@ -31,10 +32,18 @@ export const AuthScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-bg-primary flex items-center justify-center p-4 md:p-8">
+    <div className="min-h-screen bg-bg-primary flex items-center justify-center p-4 md:p-8 relative">
+      <button
+        type="button"
+        onClick={toggleTheme}
+        title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+        className="fixed top-4 right-4 z-10 p-2.5 rounded-full bg-bg-card border border-line text-ink-secondary hover:text-ink-primary transition shadow-sm"
+      >
+        {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+      </button>
       <div className="w-full max-w-md lg:max-w-4xl grid lg:grid-cols-2 bg-bg-card border border-line rounded-3xl overflow-hidden shadow-2xl">
         {/* Desktop Brand Panel */}
-        <div className="hidden lg:flex flex-col justify-between p-10 bg-gradient-to-br from-[#0F1722] via-bg-primary to-[#0B1610] border-r border-line">
+        <div className="hidden lg:flex flex-col justify-between p-10 bg-gradient-to-br from-bg-elevated via-bg-primary to-gain/10 border-r border-line">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-gain/15 border border-gain/30 flex items-center justify-center">
               <TrendingUp className="w-6 h-6 text-gain" />

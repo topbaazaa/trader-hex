@@ -2,11 +2,42 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Light Theme */
+  --bg-primary: 244 246 249;   /* #F4F6F9 */
+  --bg-card: 255 255 255;      /* #FFFFFF */
+  --bg-elevated: 238 242 247;  /* #EEF2F7 */
+  --line: 221 227 236;         /* #DDE3EC */
+  --gain: 0 168 4;             /* #00A804 */
+  --loss: 229 57 53;           /* #E53935 */
+  --accent: 37 99 235;         /* #2563EB */
+  --ink-primary: 15 23 42;     /* #0F172A */
+  --ink-secondary: 71 85 105;  /* #475569 */
+  --ink-muted: 100 116 139;    /* #64748B */
+  color-scheme: light;
+}
+
+.dark {
+  /* Dark Theme (Default) */
+  --bg-primary: 11 14 17;      /* #0B0E11 */
+  --bg-card: 18 22 28;         /* #12161C */
+  --bg-elevated: 25 32 41;     /* #192029 */
+  --line: 35 43 54;            /* #232B36 */
+  --gain: 0 200 5;             /* #00C805 */
+  --loss: 255 59 48;           /* #FF3B30 */
+  --accent: 59 130 246;        /* #3B82F6 */
+  --ink-primary: 243 246 250;  /* #F3F6FA */
+  --ink-secondary: 143 155 176;/* #8F9BB0 */
+  --ink-muted: 93 105 124;     /* #5D697C */
+  color-scheme: dark;
+}
+
 @layer base {
   body {
-    background-color: #0B0E11;
-    color: #F3F6FA;
+    background-color: rgb(var(--bg-primary));
+    color: rgb(var(--ink-primary));
     font-feature-settings: "tnum" on, "lnum" on;
+    transition: background-color 0.18s ease, color 0.18s ease;
   }
 }
 

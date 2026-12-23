@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createChart, ColorType, UTCTimestamp } from 'lightweight-charts';
 import { CandlestickChart, LineChart } from 'lucide-react';
 import { api } from '../api';
+import { useThemeStore } from '../store';
 
 export type ChartTimeframe = '1D' | '1W' | '1M' | '3M' | '1Y';
 type ChartMode = 'candle' | 'area';
@@ -24,6 +25,8 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [timeframe, setTimeframe] = useState<ChartTimeframe>('1M');
   const [mode, setMode] = useState<ChartMode>('candle');
+  const theme = useThemeStore((s) => s.theme);
+  const isDark = theme === 'dark';
 
   const tfConfig = TIMEFRAME_MAP[timeframe];
 
@@ -44,14 +47,22 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
       return 290;
     };
 
+    const chartBg = isDark ? '#0D1117' : '#FFFFFF';
+    const textColor = isDark ? '#8F9BB0' : '#475569';
+    const vertGrid = isDark ? 'rgba(35, 43, 54, 0.45)' : 'rgba(203, 213, 225, 0.65)';
+    const horzGrid = isDark ? 'rgba(35, 43, 54, 0.65)' : 'rgba(203, 213, 225, 0.85)';
+    const crossColor = isDark ? '#475569' : '#94A3B8';
+    const upHex = isDark ? '#00C805' : '#00A804';
+    const downHex = isDark ? '#FF3B30' : '#E53935';
+
     const chart = createChart(el, {
       layout: {
-        background: { type: ColorType.Solid, color: '#0D1117' },
-        textColor: '#8F9BB0',
+        background: { type: ColorType.Solid, color: chartBg },
+        textColor,
       },
       grid: {
-        vertLines: { color: 'rgba(35, 43, 54, 0.45)' },
-        horzLines: { color: 'rgba(35, 43, 54, 0.65)' },
+        vertLines: { color: vertGrid },
+        horzLines: { color: horzGrid },
       },
       rightPriceScale: {
         borderVisible: false,
@@ -62,8 +73,8 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
         secondsVisible: false,
       },
       crosshair: {
-        vertLine: { color: '#475569', width: 1 },
-        horzLine: { color: '#475569', width: 1 },
+        vertLine: { color: crossColor, width: 1 },
+        horzLine: { color: crossColor, width: 1 },
       },
       width: el.clientWidth,
       height: getChartHeight(),
@@ -71,11 +82,11 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
 
     if (mode === 'candle') {
       const series = chart.addCandlestickSeries({
-        upColor: '#00C805',
-        downColor: '#FF3B30',
+        upColor: upHex,
+        downColor: downHex,
         borderVisible: false,
-        wickUpColor: '#00C805',
-        wickDownColor: '#FF3B30',
+        wickUpColor: upHex,
+        wickDownColor: downHex,
       });
       series.setData(
         candles.map((c) => ({
@@ -87,12 +98,12 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
         }))
       );
     } else {
-      const lineColor = positive ? '#00C805' : '#FF3B30';
+      const lineColor = positive ? upHex : downHex;
       const series = chart.addAreaSeries({
         lineColor,
         lineWidth: 2,
-        topColor: positive ? 'rgba(0, 200, 5, 0.25)' : 'rgba(255, 59, 48, 0.25)',
-        bottomColor: 'rgba(13, 17, 23, 0.0)',
+        topColor: positive ? 'rgba(0, 200, 5, 0.25)' : 'rgba(255, 59, 48, 0.22)',
+        bottomColor: isDark ? 'rgba(13, 17, 23, 0.0)' : 'rgba(255, 255, 255, 0.0)',
       });
       series.setData(
         candles.map((c) => ({
@@ -118,10 +129,10 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
       observer.disconnect();
       chart.remove();
     };
-  }, [candles, mode, positive, tfConfig.intraday]);
+  }, [candles, mode, positive, tfConfig.intraday, isDark]);
 
   return (
-    <div className="rounded-3xl bg-[#0D1117] border border-line/80 overflow-hidden">
+    <div className="rounded-3xl bg-bg-card border border-line/80 overflow-hidden">
       {/* Mode Toggle Header */}
       <div className="flex items-center justify-between px-3.5 pt-3 pb-1">
         <span className="text-[11px] font-semibold text-ink-secondary uppercase tracking-wider">
@@ -186,7 +197,7 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
       </div>
 
       {/* Timeframe Selector */}
-      <div className="flex justify-around border-t border-line/60 px-2 py-2 bg-[#0D1117]">
+      <div className="flex justify-around border-t border-line/60 px-2 py-2 bg-bg-card">
         {(['1D', '1W', '1M', '3M', '1Y'] as ChartTimeframe[]).map((tf) => (
           <button
             key={tf}

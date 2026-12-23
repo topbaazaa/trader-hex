@@ -16,6 +16,11 @@ public interface PortfolioUseCase {
                             String market, String currency, String side, BigDecimal quantity);
     void handleOrderMatched(String eventId, UUID orderId, UUID userId, String symbol,
                             String market, String currency, String side, BigDecimal quantity, BigDecimal price);
+    default void handleOrderMatched(String eventId, UUID orderId, UUID userId, String symbol,
+                                    String market, String currency, String side, BigDecimal quantity,
+                                    BigDecimal price, BigDecimal feeAmount) {
+        handleOrderMatched(eventId, orderId, userId, symbol, market, currency, side, quantity, price);
+    }
     void handleOrderCancelled(String eventId, UUID orderId, UUID userId, String symbol,
                               String side, BigDecimal quantity);
 

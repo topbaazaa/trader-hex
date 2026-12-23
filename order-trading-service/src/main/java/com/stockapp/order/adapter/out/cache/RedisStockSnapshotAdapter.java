@@ -19,6 +19,7 @@ public class RedisStockSnapshotAdapter implements StockSnapshotCachePort {
 
     private static final Logger log = LoggerFactory.getLogger(RedisStockSnapshotAdapter.class);
     private static final String KEY_PREFIX = "market:stock:";
+    private static final String QUOTE_PREFIX = "market:quote:";
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
@@ -53,5 +54,26 @@ public class RedisStockSnapshotAdapter implements StockSnapshotCachePort {
             log.warn("Failed parsing Redis snapshot for market:stock:{}", symbol, ex);
             return Optional.empty();
         }
+    }
+
+    @Override
+    public Optional<BigDecimal> getLiveQuotePrice(String symbol) {
+        String quoteRaw = redisTemplate.opsForValue().get(QUOTE_PREFIX + symbol);
+        if (quoteRaw != null && !quoteRaw.isBlank()) {
+            try {
+                JsonNode node = objectMapper.readTree(quoteRaw);
+                if (node.hasNonNull("lastPrice")) {
+                    BigDecimal price = new BigDecimal(node.get("lastPrice").asText());
+                    if (price.compareTo(BigDecimal.ZERO) > 0) {
+                        return Optional.of(price);
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("Failed parsing Redis quote for market:quote:{}", symbol, ex);
+            }
+        }
+        return getSnapshot(symbol)
+                .map(StockSnapshot::lastPrice)
+                .filter(p -> p.compareTo(BigDecimal.ZERO) > 0);
     }
 }

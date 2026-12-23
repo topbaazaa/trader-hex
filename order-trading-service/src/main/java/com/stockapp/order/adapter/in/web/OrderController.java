@@ -95,8 +95,16 @@ public class OrderController {
     }
 
     @DeleteMapping("/{id}")
-    @Operation(summary = "Cancel an OPEN or PENDING order (enforces ownership check)")
-    public OrderResponse cancelOrder(Authentication auth, @PathVariable UUID id) {
+    @Operation(
+            summary = "Cancel an OPEN or PENDING order (enforces ownership check)",
+            description = "Checks that order.userId matches the authenticated JWT userId (403 Forbidden otherwise), transitions status to CANCELLED, and emits order.cancelled to unlock reserved cash/shares."
+    )
+    @ApiResponse(responseCode = "200", description = "Order cancelled and unlock event queued")
+    @ApiResponse(responseCode = "403", description = "Forbidden: order belongs to another user")
+    @ApiResponse(responseCode = "409", description = "Order cannot be cancelled in its current status")
+    public OrderResponse cancelOrder(
+            Authentication auth,
+            @Parameter(description = "Order UUID") @PathVariable UUID id) {
         return OrderResponse.from(orderUseCase.cancelOrder(UUID.fromString(auth.getName()), id));
     }
 

@@ -46,6 +46,9 @@ public class OrderEventConsumer {
     public void onOrderMatched(String message) {
         try {
             JsonNode n = objectMapper.readTree(message);
+            BigDecimal feeAmount = n.hasNonNull("feeAmount")
+                    ? new BigDecimal(n.get("feeAmount").asText())
+                    : BigDecimal.ZERO;
             portfolioUseCase.handleOrderMatched(
                     n.get("eventId").asText(),
                     UUID.fromString(n.get("orderId").asText()),
@@ -55,7 +58,8 @@ public class OrderEventConsumer {
                     n.path("currency").asText("USD"),
                     n.get("side").asText(),
                     new BigDecimal(n.get("quantity").asText()),
-                    new BigDecimal(n.get("executedPrice").asText())
+                    new BigDecimal(n.get("executedPrice").asText()),
+                    feeAmount
             );
         } catch (Exception ex) {
             log.error("Failed processing order.matched event: {}", message, ex);

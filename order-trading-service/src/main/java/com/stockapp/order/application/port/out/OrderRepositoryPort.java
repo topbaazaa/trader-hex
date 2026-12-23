@@ -11,4 +11,5 @@ public interface OrderRepositoryPort {
     Optional<Order> findById(UUID id);
     Optional<Order> findByUserIdAndIdempotencyKey(UUID userId, String key);
     List<Order> findByUserIdOrderByCreatedAtDesc(UUID userId);
+    List<Order> findOpenLimitOrders();
 }

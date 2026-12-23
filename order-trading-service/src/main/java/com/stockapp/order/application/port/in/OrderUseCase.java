@@ -14,6 +14,8 @@ public interface OrderUseCase {
     Order getOrder(UUID userId, UUID orderId);
     List<OrderExecution> getOrderExecutions(UUID userId, UUID orderId);
     Order cancelOrder(UUID userId, UUID orderId);
+    List<UUID> findOpenLimitOrderIds();
+    boolean tryMatchLimitOrder(UUID orderId);
     void handleReservationSucceeded(String eventId, UUID orderId);
     void handleReservationFailed(String eventId, UUID orderId, String reason);
 

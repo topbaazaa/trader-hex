@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Lock, Minus, Plus, X } from 'lucide-react';
 import { api } from '../api';
 import { formatMoney } from '../format';
@@ -15,6 +15,17 @@ interface OrderSheetProps {
 
 const FEE_RATE = 0.0015;
 
+function getTickSize(price: number, isSet: boolean): number {
+  if (!isSet) return price >= 100 ? 0.5 : 0.1;
+  if (price >= 400) return 2;
+  if (price >= 200) return 1;
+  if (price >= 100) return 0.5;
+  if (price >= 25) return 0.25;
+  if (price >= 10) return 0.1;
+  if (price >= 5) return 0.05;
+  return 0.02;
+}
+
 export const OrderSheet: React.FC<OrderSheetProps> = ({
   stock,
   initialSide,
@@ -25,6 +36,7 @@ export const OrderSheet: React.FC<OrderSheetProps> = ({
 }) => {
   const isSet = stock.market === 'SET' || stock.currency === 'THB';
   const currency = isSet ? 'THB' : 'USD';
+  const tickSize = getTickSize(stock.price, isSet);
 
   const [side, setSide] = useState<'BUY' | 'SELL'>(initialSide);
   const [orderType, setOrderType] = useState<'MARKET' | 'LIMIT'>('MARKET');
@@ -37,7 +49,13 @@ export const OrderSheet: React.FC<OrderSheetProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const effectivePrice = orderType === 'LIMIT' ? Number(limitPriceStr) || stock.price : stock.price;
+  useEffect(() => {
+    setLimitPriceStr(stock.price.toFixed(2));
+  }, [stock.symbol]);
+
+  const parsedLimitPrice = Number(limitPriceStr);
+  const validLimitPrice = orderType === 'MARKET' || (Number.isFinite(parsedLimitPrice) && parsedLimitPrice > 0);
+  const effectivePrice = orderType === 'LIMIT' ? parsedLimitPrice || 0 : stock.price;
   const amountUsd = Math.max(0, Number(amountUsdStr) || 0);
   const computedQuantity = isSet
     ? setQty
@@ -48,6 +66,12 @@ export const OrderSheet: React.FC<OrderSheetProps> = ({
   const gross = isSet ? setQty * effectivePrice : amountUsd;
   const fee = gross * FEE_RATE;
   const total = side === 'BUY' ? gross + fee : Math.max(0, gross - fee);
+
+  const adjustLimitPrice = (delta: number) => {
+    const base = Number.isFinite(parsedLimitPrice) && parsedLimitPrice > 0 ? parsedLimitPrice : stock.price;
+    const next = Math.max(tickSize, base + delta);
+    setLimitPriceStr(next.toFixed(2));
+  };
 
   const adjustSetLot = (delta: number) => {
     setSetQty((prev) => Math.max(100, prev + delta));
@@ -148,34 +172,71 @@ export const OrderSheet: React.FC<OrderSheetProps> = ({
               ))}
             </div>
 
-            <div className="flex gap-2">
+            <div className="grid grid-cols-2 bg-bg-primary p-1 rounded-xl border border-line">
               {(['MARKET', 'LIMIT'] as const).map((t) => (
                 <button
                   key={t}
-                  onClick={() => setOrderType(t)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition ${
+                  type="button"
+                  onClick={() => {
+                    setOrderType(t);
+                    if (t === 'LIMIT' && (!parsedLimitPrice || parsedLimitPrice <= 0)) {
+                      setLimitPriceStr(stock.price.toFixed(2));
+                    }
+                  }}
+                  className={`py-2 rounded-lg text-xs font-bold transition ${
                     orderType === t
-                      ? 'border-accent bg-accent/15 text-accent'
-                      : 'border-line text-ink-secondary'
+                      ? 'bg-accent/20 text-accent'
+                      : 'text-ink-secondary hover:text-ink-primary'
                   }`}
                 >
-                  {t} ORDER
+                  {t === 'MARKET' ? 'Market' : 'Limit'}
                 </button>
               ))}
             </div>
 
             {orderType === 'LIMIT' && (
               <div>
-                <label className="text-xs text-ink-secondary block mb-1">
-                  Limit Price ({currency})
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={limitPriceStr}
-                  onChange={(e) => setLimitPriceStr(e.target.value)}
-                  className="w-full bg-bg-primary border border-line rounded-xl px-3.5 py-2.5 text-sm tabular outline-none focus:border-accent"
-                />
+                <div className="flex justify-between text-xs text-ink-secondary mb-1">
+                  <span>Limit Price ({currency})</span>
+                  <button
+                    type="button"
+                    onClick={() => setLimitPriceStr(stock.price.toFixed(2))}
+                    className="text-accent font-semibold hover:underline tabular"
+                  >
+                    Use Market: {formatMoney(stock.price, currency)}
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => adjustLimitPrice(-tickSize)}
+                    className="p-3 rounded-xl bg-bg-elevated border border-line text-ink-primary hover:border-accent transition"
+                    title={`-${tickSize}`}
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step={tickSize}
+                    value={limitPriceStr}
+                    onChange={(e) => setLimitPriceStr(e.target.value)}
+                    className="flex-1 text-center bg-bg-primary border border-line rounded-xl px-3.5 py-2.5 text-base font-bold tabular outline-none focus:border-accent"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => adjustLimitPrice(tickSize)}
+                    className="p-3 rounded-xl bg-bg-elevated border border-line text-ink-primary hover:border-accent transition"
+                    title={`+${tickSize}`}
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+                <p className="text-[11px] text-ink-muted mt-1 px-1">
+                  {side === 'BUY'
+                    ? 'จับคู่อัตโนมัติเมื่อราคาตลาด ≤ Limit Price (คืนส่วนต่างหากซื้อได้ถูกกว่า)'
+                    : 'จับคู่อัตโนมัติเมื่อราคาตลาด ≥ Limit Price'}
+                </p>
               </div>
             )}
 
@@ -287,10 +348,32 @@ export const OrderSheet: React.FC<OrderSheetProps> = ({
                 <span className="tabular">{formatMoney(fee, currency)}</span>
               </div>
               <div className="border-t border-line pt-1.5 flex justify-between font-bold text-sm">
-                <span>{side === 'BUY' ? `Total Debit (${currency})` : `Net Proceeds (${currency})`}</span>
+                <span>
+                  {orderType === 'LIMIT' && side === 'BUY'
+                    ? `Estimated Total Locked (${currency})`
+                    : orderType === 'LIMIT' && side === 'SELL'
+                    ? `Est. Net Proceeds (${currency})`
+                    : side === 'BUY'
+                    ? `Total Debit (${currency})`
+                    : `Net Proceeds (${currency})`}
+                </span>
                 <span className="tabular">{formatMoney(total, currency)}</span>
               </div>
+              {orderType === 'LIMIT' && side === 'SELL' && (
+                <div className="flex justify-between text-[11px] text-amber-400">
+                  <span>Shares to Lock</span>
+                  <span className="tabular font-semibold">
+                    {isSet ? `${setQty} sh` : `${computedQuantity.toFixed(6)} sh`}
+                  </span>
+                </div>
+              )}
             </div>
+
+            {orderType === 'LIMIT' && !validLimitPrice && (
+              <div className="p-2.5 rounded-xl bg-loss/10 border border-loss/30 text-loss text-xs">
+                Limit price must be greater than zero.
+              </div>
+            )}
 
             {isSet && (setQty <= 0 || setQty % 100 !== 0) && (
               <div className="p-2.5 rounded-xl bg-loss/10 border border-loss/30 text-loss text-xs">
@@ -307,6 +390,7 @@ export const OrderSheet: React.FC<OrderSheetProps> = ({
             <button
               disabled={
                 isHalted ||
+                !validLimitPrice ||
                 computedQuantity <= 0 ||
                 (isSet && setQty % 100 !== 0)
               }
