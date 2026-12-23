@@ -1,8 +1,13 @@
 import { useAuthStore } from './store';
 import type {
   AuthResponse,
+  ExchangeResponse,
+  FxRate,
+  HoldingItem,
   LedgerEntry,
   Order,
+  PortfolioDashboardSummary,
+  PortfolioHistoryItem,
   PortfolioSummary,
   PricePoint,
   Stock,
@@ -82,11 +87,7 @@ export const api = {
     ),
 
   getExternalQuote: (symbol: string) =>
-    request<StockQuote>(
-      `/api/market/stocks/${encodeURIComponent(symbol)}/quote`,
-      {},
-      false
-    ),
+    request<StockQuote>(`/api/market/stocks/${encodeURIComponent(symbol)}/quote`, {}, false),
 
   getCandles: (symbol: string, interval: string, range: string) =>
     request<StockCandle[]>(
@@ -94,6 +95,9 @@ export const api = {
       {},
       false
     ),
+
+  getFxRate: (pair = 'USDTHB') =>
+    request<FxRate>(`/api/market/fx/${encodeURIComponent(pair)}`, {}, false),
 
   getRankings: (type: 'gainers' | 'losers' | 'volume') =>
     request<Stock[]>(`/api/market/rankings?type=${type}&limit=10`, {}, false),
@@ -106,23 +110,36 @@ export const api = {
   removeWatchlist: (symbol: string) =>
     request<void>(`/api/watchlist/${encodeURIComponent(symbol)}`, { method: 'DELETE' }),
 
-  getWallet: () => request<Wallet>('/api/wallet'),
+  getWallets: () => request<Wallet[]>('/api/wallets'),
 
-  deposit: (amount: number, description?: string) =>
-    request<Wallet>('/api/wallet/deposit', {
+  deposit: (currency: 'THB' | 'USD', amount: number, description?: string) =>
+    request<Wallet>('/api/wallets/deposit', {
       method: 'POST',
-      body: JSON.stringify({ amount, description }),
+      body: JSON.stringify({ currency, amount, description }),
     }),
 
-  withdraw: (amount: number, description?: string) =>
-    request<Wallet>('/api/wallet/withdraw', {
+  withdraw: (currency: 'THB' | 'USD', amount: number, description?: string) =>
+    request<Wallet>('/api/wallets/withdraw', {
       method: 'POST',
-      body: JSON.stringify({ amount, description }),
+      body: JSON.stringify({ currency, amount, description }),
     }),
 
-  getLedger: () => request<LedgerEntry[]>('/api/wallet/ledger'),
+  exchange: (fromCurrency: 'THB' | 'USD', toCurrency: 'THB' | 'USD', amount: number) =>
+    request<ExchangeResponse>('/api/wallets/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ fromCurrency, toCurrency, amount }),
+    }),
+
+  getLedger: () => request<LedgerEntry[]>('/api/wallets/ledger'),
 
   getPortfolio: () => request<PortfolioSummary>('/api/portfolio'),
+
+  getPortfolioSummary: () => request<PortfolioDashboardSummary>('/api/portfolio/summary'),
+
+  getPortfolioHoldings: (market: 'ALL' | 'SET' | 'US' = 'ALL') =>
+    request<HoldingItem[]>(`/api/portfolio/holdings?market=${encodeURIComponent(market)}`),
+
+  getPortfolioHistory: () => request<PortfolioHistoryItem[]>('/api/portfolio/history'),
 
   listOrders: () => request<Order[]>('/api/orders'),
 
@@ -130,7 +147,8 @@ export const api = {
     symbol: string;
     side: 'BUY' | 'SELL';
     orderType: 'MARKET' | 'LIMIT';
-    quantity: number;
+    quantity?: number;
+    amountUsd?: number;
     limitPrice?: number;
     tradingPin: string;
   }) =>

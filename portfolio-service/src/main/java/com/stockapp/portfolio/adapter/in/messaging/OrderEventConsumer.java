@@ -32,6 +32,8 @@ public class OrderEventConsumer {
                     UUID.fromString(n.get("orderId").asText()),
                     UUID.fromString(n.get("userId").asText()),
                     n.get("symbol").asText(),
+                    n.path("market").asText("US"),
+                    n.path("currency").asText("USD"),
                     n.get("side").asText(),
                     new BigDecimal(n.get("quantity").asText())
             );
@@ -49,6 +51,8 @@ public class OrderEventConsumer {
                     UUID.fromString(n.get("orderId").asText()),
                     UUID.fromString(n.get("userId").asText()),
                     n.get("symbol").asText(),
+                    n.path("market").asText("US"),
+                    n.path("currency").asText("USD"),
                     n.get("side").asText(),
                     new BigDecimal(n.get("quantity").asText()),
                     new BigDecimal(n.get("executedPrice").asText())

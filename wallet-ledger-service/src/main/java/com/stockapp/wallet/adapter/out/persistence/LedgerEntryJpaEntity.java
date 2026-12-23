@@ -22,6 +22,9 @@ public class LedgerEntryJpaEntity {
     @Column(name = "entry_type", length = 30, nullable = false, updatable = false)
     private String entryType;
 
+    @Column(name = "currency", columnDefinition = "ENUM('THB','USD')", nullable = false, updatable = false)
+    private String currency;
+
     @Column(name = "direction", length = 10, nullable = false, updatable = false)
     private String direction;
 
@@ -33,6 +36,9 @@ public class LedgerEntryJpaEntity {
 
     @Column(name = "balance_after", precision = 19, scale = 4, nullable = false, updatable = false)
     private BigDecimal balanceAfter;
+
+    @Column(name = "fx_rate", precision = 19, scale = 4, updatable = false)
+    private BigDecimal fxRate;
 
     @Column(name = "reference_id", length = 64, nullable = false, updatable = false)
     private String referenceId;
@@ -50,6 +56,8 @@ public class LedgerEntryJpaEntity {
     public void setUserId(String userId) { this.userId = userId; }
     public String getEntryType() { return entryType; }
     public void setEntryType(String entryType) { this.entryType = entryType; }
+    public String getCurrency() { return currency; }
+    public void setCurrency(String currency) { this.currency = currency; }
     public String getDirection() { return direction; }
     public void setDirection(String direction) { this.direction = direction; }
     public BigDecimal getAmount() { return amount; }
@@ -58,6 +66,8 @@ public class LedgerEntryJpaEntity {
     public void setBalanceBefore(BigDecimal balanceBefore) { this.balanceBefore = balanceBefore; }
     public BigDecimal getBalanceAfter() { return balanceAfter; }
     public void setBalanceAfter(BigDecimal balanceAfter) { this.balanceAfter = balanceAfter; }
+    public BigDecimal getFxRate() { return fxRate; }
+    public void setFxRate(BigDecimal fxRate) { this.fxRate = fxRate; }
     public String getReferenceId() { return referenceId; }
     public void setReferenceId(String referenceId) { this.referenceId = referenceId; }
     public String getDescription() { return description; }

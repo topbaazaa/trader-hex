@@ -16,7 +16,7 @@ public class OrderExecutionJpaEntity {
     @Column(name = "order_id", length = 36, nullable = false)
     private String orderId;
 
-    @Column(name = "executed_qty", precision = 19, scale = 4, nullable = false)
+    @Column(name = "executed_qty", precision = 19, scale = 8, nullable = false)
     private BigDecimal executedQty;
 
     @Column(name = "executed_price", precision = 19, scale = 4, nullable = false)

@@ -6,10 +6,15 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface SpringDataWalletRepository extends JpaRepository<WalletJpaEntity, String> {
+    List<WalletJpaEntity> findByUserId(String userId);
+    Optional<WalletJpaEntity> findByUserIdAndCurrency(String userId, String currency);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT w FROM WalletJpaEntity w WHERE w.userId = :userId")
-    Optional<WalletJpaEntity> findByUserIdForUpdate(@Param("userId") String userId);
+    @Query("SELECT w FROM WalletJpaEntity w WHERE w.userId = :userId AND w.currency = :currency")
+    Optional<WalletJpaEntity> findByUserIdAndCurrencyForUpdate(@Param("userId") String userId,
+                                                               @Param("currency") String currency);
 }

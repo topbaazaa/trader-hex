@@ -22,23 +22,32 @@ public class WalletPersistenceAdapter implements WalletRepositoryPort {
     }
 
     @Override
-    public Optional<Wallet> findByUserId(UUID userId) {
-        return walletRepo.findById(userId.toString()).map(this::toDomain);
+    public List<Wallet> findAllByUserId(UUID userId) {
+        return walletRepo.findByUserId(userId.toString()).stream().map(this::toDomain).toList();
     }
 
     @Override
-    public Optional<Wallet> findByUserIdForUpdate(UUID userId) {
-        return walletRepo.findByUserIdForUpdate(userId.toString()).map(this::toDomain);
+    public Optional<Wallet> findByUserIdAndCurrency(UUID userId, String currency) {
+        return walletRepo.findByUserIdAndCurrency(userId.toString(), currency).map(this::toDomain);
+    }
+
+    @Override
+    public Optional<Wallet> findByUserIdAndCurrencyForUpdate(UUID userId, String currency) {
+        return walletRepo.findByUserIdAndCurrencyForUpdate(userId.toString(), currency).map(this::toDomain);
     }
 
     @Override
     public Wallet save(Wallet wallet) {
-        WalletJpaEntity entity = walletRepo.findById(wallet.getUserId().toString())
-                .orElseGet(WalletJpaEntity::new);
+        WalletJpaEntity entity = walletRepo.findByUserIdAndCurrency(wallet.getUserId().toString(), wallet.getCurrency())
+                .orElseGet(() -> {
+                    WalletJpaEntity fresh = new WalletJpaEntity();
+                    fresh.setId(wallet.getId().toString());
+                    return fresh;
+                });
         entity.setUserId(wallet.getUserId().toString());
+        entity.setCurrency(wallet.getCurrency());
         entity.setAvailableBalance(wallet.getAvailableBalance());
         entity.setLockedBalance(wallet.getLockedBalance());
-        entity.setCurrency(wallet.getCurrency());
         entity.setUpdatedAt(wallet.getUpdatedAt());
         return toDomain(walletRepo.save(entity));
     }
@@ -49,10 +58,12 @@ public class WalletPersistenceAdapter implements WalletRepositoryPort {
         e.setId(entry.id().toString());
         e.setUserId(entry.userId().toString());
         e.setEntryType(entry.entryType());
+        e.setCurrency(entry.currency());
         e.setDirection(entry.direction());
         e.setAmount(entry.amount());
         e.setBalanceBefore(entry.balanceBefore());
         e.setBalanceAfter(entry.balanceAfter());
+        e.setFxRate(entry.fxRate());
         e.setReferenceId(entry.referenceId());
         e.setDescription(entry.description());
         e.setCreatedAt(entry.createdAt());
@@ -64,14 +75,15 @@ public class WalletPersistenceAdapter implements WalletRepositoryPort {
         return ledgerRepo.findTop100ByUserIdOrderByCreatedAtDesc(userId.toString()).stream()
                 .map(e -> new LedgerEntry(
                         UUID.fromString(e.getId()), UUID.fromString(e.getUserId()),
-                        e.getEntryType(), e.getDirection(), e.getAmount(),
-                        e.getBalanceBefore(), e.getBalanceAfter(),
+                        e.getEntryType(), e.getCurrency(), e.getDirection(), e.getAmount(),
+                        e.getBalanceBefore(), e.getBalanceAfter(), e.getFxRate(),
                         e.getReferenceId(), e.getDescription(), e.getCreatedAt()
                 )).toList();
     }
 
     private Wallet toDomain(WalletJpaEntity e) {
-        return new Wallet(UUID.fromString(e.getUserId()), e.getAvailableBalance(),
-                e.getLockedBalance(), e.getCurrency(), e.getVersion(), e.getUpdatedAt());
+        return new Wallet(UUID.fromString(e.getId()), UUID.fromString(e.getUserId()),
+                e.getAvailableBalance(), e.getLockedBalance(), e.getCurrency(),
+                e.getVersion(), e.getUpdatedAt());
     }
 }

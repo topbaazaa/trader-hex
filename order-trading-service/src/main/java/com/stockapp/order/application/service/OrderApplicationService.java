@@ -19,6 +19,8 @@ import java.util.*;
 @Service
 public class OrderApplicationService implements OrderUseCase {
 
+    private static final BigDecimal SET_BOARD_LOT = new BigDecimal("100");
+
     private final OrderRepositoryPort orderRepository;
     private final OrderExecutionRepositoryPort executionRepository;
     private final IdempotencyPort idempotency;
@@ -55,9 +57,6 @@ public class OrderApplicationService implements OrderUseCase {
         if (cmd.idempotencyKey() == null || cmd.idempotencyKey().isBlank()) {
             throw new OrderDomainException("MISSING_IDEMPOTENCY_KEY", "Idempotency-Key header is required");
         }
-        if (cmd.quantity() == null || cmd.quantity().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new OrderDomainException("INVALID_QUANTITY", "Quantity must be greater than zero");
-        }
         if (cmd.orderType() == Order.OrderType.LIMIT &&
                 (cmd.limitPrice() == null || cmd.limitPrice().compareTo(BigDecimal.ZERO) <= 0)) {
             throw new OrderDomainException("INVALID_LIMIT_PRICE", "Limit price is required for LIMIT orders");
@@ -82,14 +81,47 @@ public class OrderApplicationService implements OrderUseCase {
             // 1. Verify Trading PIN synchronously with auth-user-service
             pinVerificationClient.verifyPin(cmd.bearerToken(), cmd.tradingPin());
 
-            // 2. Pre-trade snapshot from Redis market:stock:{symbol} (fallback to market-data-service)
+            // 2. Always fetch authoritative market snapshot (price, market, currency, signs) server-side from Redis
             String symbol = cmd.symbol().trim().toUpperCase(Locale.ROOT);
             StockSnapshot snapshot = snapshotCache.getSnapshot(symbol)
                     .orElseGet(() -> marketDataClient.getStockSnapshot(symbol));
 
-            AccountType accountType = cmd.accountType() == null ? AccountType.CASH_BALANCE : cmd.accountType();
             BigDecimal estPrice = cmd.orderType() == Order.OrderType.LIMIT ? cmd.limitPrice() : snapshot.lastPrice();
-            BigDecimal grossAmount = estPrice.multiply(cmd.quantity()).setScale(4, RoundingMode.HALF_UP);
+            if (estPrice.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new OrderDomainException("INVALID_PRICE", "Market price is unavailable for " + symbol);
+            }
+
+            // 3. Resolve quantity strictly by market rule:
+            //    - SET: integer Board Lot multiple of 100
+            //    - US: supports amountUsd -> fractional shares (scale 8, RoundingMode.DOWN)
+            BigDecimal resolvedQuantity;
+            BigDecimal requestedAmount = null;
+            if (snapshot.isSetMarket()) {
+                if (cmd.quantity() == null || cmd.quantity().compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new OrderDomainException("INVALID_QUANTITY", "Quantity is required for SET orders");
+                }
+                BigDecimal stripped = cmd.quantity().stripTrailingZeros();
+                if (stripped.scale() > 0 || cmd.quantity().remainder(SET_BOARD_LOT).compareTo(BigDecimal.ZERO) != 0) {
+                    throw new OrderDomainException("INVALID_BOARD_LOT",
+                            "SET stock orders must be an integer multiple of 100 shares (Board Lot)");
+                }
+                resolvedQuantity = cmd.quantity().setScale(8, RoundingMode.DOWN);
+            } else {
+                if (cmd.amountUsd() != null && cmd.amountUsd().compareTo(BigDecimal.ZERO) > 0) {
+                    requestedAmount = cmd.amountUsd().setScale(4, RoundingMode.HALF_UP);
+                    resolvedQuantity = requestedAmount.divide(estPrice, 8, RoundingMode.DOWN);
+                    if (resolvedQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+                        throw new OrderDomainException("AMOUNT_TOO_SMALL", "USD amount is too small to buy any fractional share");
+                    }
+                } else if (cmd.quantity() != null && cmd.quantity().compareTo(BigDecimal.ZERO) > 0) {
+                    resolvedQuantity = cmd.quantity().setScale(8, RoundingMode.DOWN);
+                } else {
+                    throw new OrderDomainException("INVALID_QUANTITY", "Provide amountUsd or quantity for US orders");
+                }
+            }
+
+            AccountType accountType = cmd.accountType() == null ? AccountType.CASH_BALANCE : cmd.accountType();
+            BigDecimal grossAmount = estPrice.multiply(resolvedQuantity).setScale(4, RoundingMode.HALF_UP);
             BigDecimal feeAmount = grossAmount.multiply(feeRate).setScale(4, RoundingMode.HALF_UP);
             BigDecimal totalAmount = cmd.side() == Order.Side.BUY
                     ? grossAmount.add(feeAmount).setScale(4, RoundingMode.HALF_UP)
@@ -100,8 +132,9 @@ public class OrderApplicationService implements OrderUseCase {
             // Pre-trade rule 1: tradingStatus must be ACTIVE
             if (!snapshot.isTradable()) {
                 Order rejected = new Order(
-                        UUID.randomUUID(), cmd.userId(), symbol, cmd.side(), cmd.orderType(),
-                        accountType, cmd.quantity(), cmd.limitPrice(), estPrice, null,
+                        UUID.randomUUID(), cmd.userId(), symbol, snapshot.market(), snapshot.currency(),
+                        requestedAmount, cmd.side(), cmd.orderType(), accountType,
+                        resolvedQuantity, BigDecimal.ZERO, cmd.limitPrice(), estPrice, null,
                         feeAmount, totalAmount, cmd.idempotencyKey(), snapshot.activeSigns(),
                         Order.Status.REJECTED, "STOCK_HALTED", 0L, now, now
                 );
@@ -113,8 +146,9 @@ public class OrderApplicationService implements OrderUseCase {
             // Pre-trade rule 2: cashBalanceOnly requires CASH_BALANCE account
             if (snapshot.cashBalanceOnly() && accountType != AccountType.CASH_BALANCE) {
                 Order rejected = new Order(
-                        UUID.randomUUID(), cmd.userId(), symbol, cmd.side(), cmd.orderType(),
-                        accountType, cmd.quantity(), cmd.limitPrice(), estPrice, null,
+                        UUID.randomUUID(), cmd.userId(), symbol, snapshot.market(), snapshot.currency(),
+                        requestedAmount, cmd.side(), cmd.orderType(), accountType,
+                        resolvedQuantity, BigDecimal.ZERO, cmd.limitPrice(), estPrice, null,
                         feeAmount, totalAmount, cmd.idempotencyKey(), snapshot.activeSigns(),
                         Order.Status.REJECTED, "CASH_BALANCE_REQUIRED", 0L, now, now
                 );
@@ -125,8 +159,9 @@ public class OrderApplicationService implements OrderUseCase {
 
             // Valid order -> persist PENDING with applied signs snapshot and enqueue Saga event
             Order order = new Order(
-                    UUID.randomUUID(), cmd.userId(), symbol, cmd.side(), cmd.orderType(),
-                    accountType, cmd.quantity(), cmd.limitPrice(), estPrice, null,
+                    UUID.randomUUID(), cmd.userId(), symbol, snapshot.market(), snapshot.currency(),
+                    requestedAmount, cmd.side(), cmd.orderType(), accountType,
+                    resolvedQuantity, BigDecimal.ZERO, cmd.limitPrice(), estPrice, null,
                     feeAmount, totalAmount, cmd.idempotencyKey(), snapshot.activeSigns(),
                     Order.Status.PENDING, null, 0L, now, now
             );
@@ -138,6 +173,8 @@ public class OrderApplicationService implements OrderUseCase {
             payload.put("orderId", saved.getId().toString());
             payload.put("userId", saved.getUserId().toString());
             payload.put("symbol", saved.getSymbol());
+            payload.put("market", saved.getMarket());
+            payload.put("currency", saved.getCurrency());
             payload.put("side", saved.getSide().name());
             payload.put("orderType", saved.getOrderType().name());
             payload.put("accountType", saved.getAccountType().name());
@@ -171,7 +208,7 @@ public class OrderApplicationService implements OrderUseCase {
 
     @Override
     public List<OrderExecution> getOrderExecutions(UUID userId, UUID orderId) {
-        getOrder(userId, orderId); // ABAC ownership check
+        getOrder(userId, orderId);
         return executionRepository.findByOrderId(orderId);
     }
 
@@ -189,6 +226,8 @@ public class OrderApplicationService implements OrderUseCase {
                 "orderId", saved.getId().toString(),
                 "userId", saved.getUserId().toString(),
                 "symbol", saved.getSymbol(),
+                "market", saved.getMarket(),
+                "currency", saved.getCurrency(),
                 "side", saved.getSide().name(),
                 "quantity", saved.getQuantity().toPlainString(),
                 "reservedAmount", saved.getTotalAmount().toPlainString(),
@@ -207,6 +246,7 @@ public class OrderApplicationService implements OrderUseCase {
         if (order == null || order.getStatus() != Order.Status.PENDING) {
             return;
         }
+        // Always pull latest server-side price from Redis at execution time
         StockSnapshot snapshot = snapshotCache.getSnapshot(order.getSymbol())
                 .orElseGet(() -> marketDataClient.getStockSnapshot(order.getSymbol()));
         BigDecimal marketPrice = snapshot.lastPrice();
@@ -241,6 +281,8 @@ public class OrderApplicationService implements OrderUseCase {
             payload.put("orderId", saved.getId().toString());
             payload.put("userId", saved.getUserId().toString());
             payload.put("symbol", saved.getSymbol());
+            payload.put("market", saved.getMarket());
+            payload.put("currency", saved.getCurrency());
             payload.put("side", saved.getSide().name());
             payload.put("quantity", saved.getQuantity().toPlainString());
             payload.put("executedPrice", execPrice.toPlainString());

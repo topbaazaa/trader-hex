@@ -55,10 +55,12 @@ public class OrderPersistenceAdapter implements OrderRepositoryPort {
         }
         return new Order(
                 UUID.fromString(e.getId()), UUID.fromString(e.getUserId()),
-                e.getSymbol(), Order.Side.valueOf(e.getSide()), Order.OrderType.valueOf(e.getOrderType()),
-                AccountType.valueOf(e.getAccountType()), e.getQuantity(), e.getLimitPrice(),
-                e.getEstimatedPrice(), e.getExecutedPrice(), e.getFeeAmount(), e.getTotalAmount(),
-                e.getIdempotencyKey(), signs, Order.Status.valueOf(e.getStatus()),
+                e.getSymbol(), e.getMarket(), e.getCurrency(), e.getRequestedAmount(),
+                Order.Side.valueOf(e.getSide()), Order.OrderType.valueOf(e.getOrderType()),
+                AccountType.valueOf(e.getAccountType()), e.getQuantity(), e.getFilledQuantity(),
+                e.getLimitPrice(), e.getEstimatedPrice(), e.getExecutedPrice(),
+                e.getFeeAmount(), e.getTotalAmount(), e.getIdempotencyKey(),
+                signs, Order.Status.valueOf(e.getStatus()),
                 e.getRejectReason(), e.getVersion(), e.getCreatedAt(), e.getUpdatedAt()
         );
     }
@@ -68,10 +70,14 @@ public class OrderPersistenceAdapter implements OrderRepositoryPort {
         e.setId(o.getId().toString());
         e.setUserId(o.getUserId().toString());
         e.setSymbol(o.getSymbol());
+        e.setMarket(o.getMarket());
+        e.setCurrency(o.getCurrency());
+        e.setRequestedAmount(o.getRequestedAmount());
         e.setSide(o.getSide().name());
         e.setOrderType(o.getOrderType().name());
         e.setAccountType(o.getAccountType().name());
         e.setQuantity(o.getQuantity());
+        e.setFilledQuantity(o.getFilledQuantity());
         e.setLimitPrice(o.getLimitPrice());
         e.setEstimatedPrice(o.getEstimatedPrice());
         e.setExecutedPrice(o.getExecutedPrice());

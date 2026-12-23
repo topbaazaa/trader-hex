@@ -36,15 +36,22 @@ public class HoldingPersistenceAdapter implements HoldingRepositoryPort {
                 .orElseGet(HoldingJpaEntity::new);
         e.setUserId(holding.getUserId().toString());
         e.setSymbol(holding.getSymbol());
+        e.setMarket(holding.getMarket());
+        e.setCurrency(holding.getCurrency());
         e.setQuantity(holding.getQuantity());
         e.setLockedQuantity(holding.getLockedQuantity());
         e.setAverageCost(holding.getAverageCost());
+        e.setRealizedPnL(holding.getRealizedPnL());
         e.setUpdatedAt(holding.getUpdatedAt());
         return toDomain(repository.save(e));
     }
 
     private Holding toDomain(HoldingJpaEntity e) {
-        return new Holding(UUID.fromString(e.getUserId()), e.getSymbol(),
-                e.getQuantity(), e.getLockedQuantity(), e.getAverageCost(), e.getUpdatedAt());
+        return new Holding(
+                UUID.fromString(e.getUserId()), e.getSymbol(),
+                e.getMarket(), e.getCurrency(),
+                e.getQuantity(), e.getLockedQuantity(),
+                e.getAverageCost(), e.getRealizedPnL(), e.getUpdatedAt()
+        );
     }
 }

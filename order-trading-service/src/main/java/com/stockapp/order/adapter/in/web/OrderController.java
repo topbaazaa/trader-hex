@@ -11,7 +11,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpHeaders;
@@ -27,7 +26,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/orders")
-@Tag(name = "Orders & Executions", description = "Place, inspect, and cancel buy/sell orders with pre-trade validation")
+@Tag(name = "Orders & Executions", description = "Multi-currency SET (Board Lot 100) & US (fractional amountUsd) orders")
 public class OrderController {
 
     private final OrderUseCase orderUseCase;
@@ -38,11 +37,11 @@ public class OrderController {
 
     @PostMapping
     @Operation(
-            summary = "Place a BUY or SELL order",
-            description = "Checks Redis Idempotency-Key, verifies Trading PIN, validates stock tradingStatus & cashBalanceOnly via Redis market:stock:{symbol}, and snapshots activeSigns."
+            summary = "Place a BUY or SELL order (SET Board Lot or US Fractional)",
+            description = "SET stocks require integer quantity divisible by 100 (debited from THB Wallet). US stocks accept amountUsd (or fractional quantity) and debit USD Wallet. Prices are always pulled server-side from Redis."
     )
     @ApiResponse(responseCode = "202", description = "Order accepted as PENDING and queued to Kafka Saga")
-    @ApiResponse(responseCode = "422", description = "Order persisted as REJECTED due to pre-trade rule violation (STOCK_HALTED or CASH_BALANCE_REQUIRED)")
+    @ApiResponse(responseCode = "422", description = "Order persisted as REJECTED due to pre-trade rule violation")
     public ResponseEntity<OrderResponse> placeOrder(
             Authentication auth,
             @Parameter(hidden = true) @RequestHeader(HttpHeaders.AUTHORIZATION) String authHeader,
@@ -65,6 +64,7 @@ public class OrderController {
                 req.orderType(),
                 req.accountType(),
                 req.quantity(),
+                req.amountUsd(),
                 req.limitPrice(),
                 req.tradingPin()
         ));
@@ -100,26 +100,33 @@ public class OrderController {
         return OrderResponse.from(orderUseCase.cancelOrder(UUID.fromString(auth.getName()), id));
     }
 
-    @Schema(description = "Request payload to place a stock order")
+    @Schema(description = "Request payload to place a SET or US stock order")
     public record PlaceOrderRequest(
-            @NotBlank @Schema(description = "Stock ticker symbol", example = "AAPL") String symbol,
+            @NotBlank @Schema(description = "Stock ticker symbol", example = "PTT") String symbol,
             @NotNull @Schema(description = "Order side", example = "BUY") Order.Side side,
             @NotNull @Schema(description = "Order type", example = "MARKET") Order.OrderType orderType,
-            @Schema(description = "Trading account type (defaults to CASH_BALANCE for backward compatibility)", example = "CASH_BALANCE")
+            @Schema(description = "Trading account type (defaults to CASH_BALANCE)", example = "CASH_BALANCE")
             AccountType accountType,
-            @NotNull @DecimalMin("0.0001") @Schema(description = "Number of shares", example = "1") BigDecimal quantity,
-            @Schema(description = "Limit price (required for LIMIT orders)", example = "220.00") BigDecimal limitPrice,
+            @Schema(description = "Share quantity (required for SET, integer multiple of 100)", example = "100")
+            BigDecimal quantity,
+            @Schema(description = "Dollar amount for US fractional orders (quantity = amountUsd / price)", example = "100.00")
+            BigDecimal amountUsd,
+            @Schema(description = "Limit price (required for LIMIT orders)", example = "38.00") BigDecimal limitPrice,
             @NotBlank @Schema(description = "6-digit Trading PIN", example = "123456") String tradingPin
     ) {}
 
-    @Schema(description = "Order details including applied market signs snapshot")
+    @Schema(description = "Order details including market, currency, and applied market signs snapshot")
     public record OrderResponse(
             String id,
             String symbol,
+            String market,
+            String currency,
+            BigDecimal requestedAmount,
             String side,
             String orderType,
             String accountType,
             BigDecimal quantity,
+            BigDecimal filledQuantity,
             BigDecimal limitPrice,
             BigDecimal estimatedPrice,
             BigDecimal executedPrice,
@@ -134,11 +141,13 @@ public class OrderController {
     ) {
         static OrderResponse from(Order o) {
             return new OrderResponse(
-                    o.getId().toString(), o.getSymbol(), o.getSide().name(), o.getOrderType().name(),
-                    o.getAccountType().name(), o.getQuantity(), o.getLimitPrice(),
-                    o.getEstimatedPrice(), o.getExecutedPrice(), o.getFeeAmount(), o.getTotalAmount(),
-                    o.getAppliedSigns(), o.getStatus().name(), o.getRejectReason(),
-                    o.getVersion(), o.getCreatedAt(), o.getUpdatedAt()
+                    o.getId().toString(), o.getSymbol(), o.getMarket(), o.getCurrency(),
+                    o.getRequestedAmount(), o.getSide().name(), o.getOrderType().name(),
+                    o.getAccountType().name(), o.getQuantity(), o.getFilledQuantity(),
+                    o.getLimitPrice(), o.getEstimatedPrice(), o.getExecutedPrice(),
+                    o.getFeeAmount(), o.getTotalAmount(), o.getAppliedSigns(),
+                    o.getStatus().name(), o.getRejectReason(), o.getVersion(),
+                    o.getCreatedAt(), o.getUpdatedAt()
             );
         }
     }

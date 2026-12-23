@@ -33,6 +33,7 @@ public class OrderEventConsumer {
                     UUID.fromString(n.get("userId").asText()),
                     n.get("symbol").asText(),
                     n.get("side").asText(),
+                    n.path("currency").asText("USD"),
                     new BigDecimal(n.get("totalAmount").asText()),
                     new BigDecimal(n.get("feeAmount").asText())
             );
@@ -51,6 +52,7 @@ public class OrderEventConsumer {
                     UUID.fromString(n.get("userId").asText()),
                     n.get("symbol").asText(),
                     n.get("side").asText(),
+                    n.path("currency").asText("USD"),
                     new BigDecimal(n.get("reservedAmount").asText()),
                     new BigDecimal(n.get("executedAmount").asText()),
                     new BigDecimal(n.get("feeAmount").asText())
@@ -70,6 +72,7 @@ public class OrderEventConsumer {
                     UUID.fromString(n.get("userId").asText()),
                     n.get("symbol").asText(),
                     n.get("side").asText(),
+                    n.path("currency").asText("USD"),
                     new BigDecimal(n.get("reservedAmount").asText())
             );
         } catch (Exception ex) {

@@ -8,8 +8,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface WalletRepositoryPort {
-    Optional<Wallet> findByUserId(UUID userId);
-    Optional<Wallet> findByUserIdForUpdate(UUID userId);
+    List<Wallet> findAllByUserId(UUID userId);
+    Optional<Wallet> findByUserIdAndCurrency(UUID userId, String currency);
+    Optional<Wallet> findByUserIdAndCurrencyForUpdate(UUID userId, String currency);
     Wallet save(Wallet wallet);
     void appendLedger(LedgerEntry entry);
     List<LedgerEntry> findLedgerByUserId(UUID userId);

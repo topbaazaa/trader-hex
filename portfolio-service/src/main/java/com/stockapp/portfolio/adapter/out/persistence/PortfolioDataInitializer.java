@@ -18,9 +18,11 @@ public class PortfolioDataInitializer {
         return args -> {
             UUID demoUser = UUID.fromString("11111111-1111-1111-1111-111111111111");
             if (holdingRepository.findByUserId(demoUser).isEmpty()) {
-                holdingRepository.save(new Holding(demoUser, "NVDA", new BigDecimal("20"), BigDecimal.ZERO, new BigDecimal("124.50"), Instant.now()));
-                holdingRepository.save(new Holding(demoUser, "AAPL", new BigDecimal("15"), BigDecimal.ZERO, new BigDecimal("212.00"), Instant.now()));
-                holdingRepository.save(new Holding(demoUser, "SPY", new BigDecimal("8"), BigDecimal.ZERO, new BigDecimal("560.00"), Instant.now()));
+                holdingRepository.save(new Holding(demoUser, "NVDA", "US", "USD", new BigDecimal("20"), BigDecimal.ZERO, new BigDecimal("124.50"), BigDecimal.ZERO, Instant.now()));
+                holdingRepository.save(new Holding(demoUser, "AAPL", "US", "USD", new BigDecimal("15"), BigDecimal.ZERO, new BigDecimal("212.00"), BigDecimal.ZERO, Instant.now()));
+                holdingRepository.save(new Holding(demoUser, "SPY", "US", "USD", new BigDecimal("8"), BigDecimal.ZERO, new BigDecimal("560.00"), BigDecimal.ZERO, Instant.now()));
+                holdingRepository.save(new Holding(demoUser, "DELTA", "SET", "THB", new BigDecimal("100"), BigDecimal.ZERO, new BigDecimal("165.00"), BigDecimal.ZERO, Instant.now()));
+                holdingRepository.save(new Holding(demoUser, "PTT", "SET", "THB", new BigDecimal("500"), BigDecimal.ZERO, new BigDecimal("35.00"), BigDecimal.ZERO, Instant.now()));
             }
         };
     }

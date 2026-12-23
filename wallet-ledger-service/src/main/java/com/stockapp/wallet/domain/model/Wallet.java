@@ -8,15 +8,17 @@ import java.time.Instant;
 import java.util.UUID;
 
 public class Wallet {
+    private final UUID id;
     private final UUID userId;
+    private final String currency;
     private BigDecimal availableBalance;
     private BigDecimal lockedBalance;
-    private final String currency;
     private long version;
     private Instant updatedAt;
 
-    public Wallet(UUID userId, BigDecimal availableBalance, BigDecimal lockedBalance,
+    public Wallet(UUID id, UUID userId, BigDecimal availableBalance, BigDecimal lockedBalance,
                   String currency, long version, Instant updatedAt) {
+        this.id = id;
         this.userId = userId;
         this.availableBalance = scale(availableBalance);
         this.lockedBalance = scale(lockedBalance);
@@ -25,6 +27,7 @@ public class Wallet {
         this.updatedAt = updatedAt;
     }
 
+    public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public BigDecimal getAvailableBalance() { return availableBalance; }
     public BigDecimal getLockedBalance() { return lockedBalance; }
@@ -45,7 +48,7 @@ public class Wallet {
     public void withdraw(BigDecimal amount) {
         BigDecimal amt = requirePositive(amount);
         if (this.availableBalance.compareTo(amt) < 0) {
-            throw new WalletDomainException("INSUFFICIENT_FUNDS", "Insufficient available balance for withdrawal");
+            throw new WalletDomainException("INSUFFICIENT_FUNDS", "Insufficient " + currency + " available balance");
         }
         this.availableBalance = scale(this.availableBalance.subtract(amt));
         this.updatedAt = Instant.now();
@@ -54,7 +57,7 @@ public class Wallet {
     public void lock(BigDecimal amount) {
         BigDecimal amt = requirePositive(amount);
         if (this.availableBalance.compareTo(amt) < 0) {
-            throw new WalletDomainException("INSUFFICIENT_FUNDS", "Insufficient available balance to place order");
+            throw new WalletDomainException("INSUFFICIENT_FUNDS", "Insufficient " + currency + " available balance to place order");
         }
         this.availableBalance = scale(this.availableBalance.subtract(amt));
         this.lockedBalance = scale(this.lockedBalance.add(amt));
@@ -72,7 +75,7 @@ public class Wallet {
     public void settleLockedDebit(BigDecimal amount) {
         BigDecimal amt = requirePositive(amount);
         if (this.lockedBalance.compareTo(amt) < 0) {
-            throw new WalletDomainException("INSUFFICIENT_LOCKED_FUNDS", "Locked balance lower than settlement amount");
+            throw new WalletDomainException("INSUFFICIENT_LOCKED_FUNDS", "Locked " + currency + " balance lower than settlement amount");
         }
         this.lockedBalance = scale(this.lockedBalance.subtract(amt));
         this.updatedAt = Instant.now();

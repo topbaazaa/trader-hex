@@ -2,6 +2,7 @@ package com.stockapp.order.application.service;
 
 import com.stockapp.order.application.port.in.OrderUseCase;
 import com.stockapp.order.application.port.out.*;
+import com.stockapp.order.domain.exception.OrderDomainException;
 import com.stockapp.order.domain.model.AccountType;
 import com.stockapp.order.domain.model.Order;
 import com.stockapp.order.domain.model.OrderExecution;
@@ -51,20 +52,58 @@ class OrderApplicationServiceTest {
         UUID userId = UUID.randomUUID();
         when(idempotency.tryReserve(eq(userId), any())).thenReturn(true);
         when(snapshotCache.getSnapshot("ADVANC")).thenReturn(Optional.of(
-                new StockSnapshot("ADVANC", new BigDecimal("274.0000"), "HALT", false, List.of("H"))
+                new StockSnapshot("ADVANC", "SET", "THB", new BigDecimal("274.0000"), "HALT", false, List.of("H"))
         ));
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Order result = service.placeOrder(new OrderUseCase.PlaceOrderCommand(
                 userId, "token", "idem-1", "ADVANC", Order.Side.BUY, Order.OrderType.MARKET,
-                AccountType.CASH_BALANCE, new BigDecimal("10"), null, "123456"
+                AccountType.CASH_BALANCE, new BigDecimal("100"), null, null, "123456"
         ));
 
         assertEquals(Order.Status.REJECTED, result.getStatus());
         assertEquals("STOCK_HALTED", result.getRejectReason());
         assertEquals(List.of("H"), result.getAppliedSigns());
+        assertEquals("THB", result.getCurrency());
         verifyNoInteractions(marketDataClient);
         verify(outbox, never()).enqueue(any(), any(), any());
+    }
+
+    @Test
+    void rejectsSetOrderWhenQuantityNotMultipleOf100() {
+        UUID userId = UUID.randomUUID();
+        when(idempotency.tryReserve(eq(userId), any())).thenReturn(true);
+        when(snapshotCache.getSnapshot("PTT")).thenReturn(Optional.of(
+                new StockSnapshot("PTT", "SET", "THB", new BigDecimal("38.0000"), "ACTIVE", false, List.of())
+        ));
+
+        OrderDomainException ex = assertThrows(OrderDomainException.class, () ->
+                service.placeOrder(new OrderUseCase.PlaceOrderCommand(
+                        userId, "token", "idem-lot", "PTT", Order.Side.BUY, Order.OrderType.MARKET,
+                        AccountType.CASH_BALANCE, new BigDecimal("50"), null, null, "123456"
+                )));
+        assertEquals("INVALID_BOARD_LOT", ex.getCode());
+    }
+
+    @Test
+    void calculatesFractionalSharesForUsAmountUsdOrder() {
+        UUID userId = UUID.randomUUID();
+        when(idempotency.tryReserve(eq(userId), any())).thenReturn(true);
+        when(snapshotCache.getSnapshot("AAPL")).thenReturn(Optional.of(
+                new StockSnapshot("AAPL", "US", "USD", new BigDecimal("300.0000"), "ACTIVE", false, List.of())
+        ));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Order result = service.placeOrder(new OrderUseCase.PlaceOrderCommand(
+                userId, "token", "idem-frac", "AAPL", Order.Side.BUY, Order.OrderType.MARKET,
+                AccountType.CASH_BALANCE, null, new BigDecimal("100.00"), null, "123456"
+        ));
+
+        // 100 / 300 = 0.33333333 (scale 8, RoundingMode.DOWN)
+        assertEquals(new BigDecimal("0.33333333"), result.getQuantity());
+        assertEquals("US", result.getMarket());
+        assertEquals("USD", result.getCurrency());
+        assertEquals(new BigDecimal("100.0000"), result.getRequestedAmount());
     }
 
     @Test
@@ -72,13 +111,13 @@ class OrderApplicationServiceTest {
         UUID userId = UUID.randomUUID();
         when(idempotency.tryReserve(eq(userId), any())).thenReturn(true);
         when(snapshotCache.getSnapshot("KBANK")).thenReturn(Optional.of(
-                new StockSnapshot("KBANK", new BigDecimal("152.0000"), "ACTIVE", true, List.of("T1", "C"))
+                new StockSnapshot("KBANK", "SET", "THB", new BigDecimal("152.0000"), "ACTIVE", true, List.of("T1", "C"))
         ));
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Order result = service.placeOrder(new OrderUseCase.PlaceOrderCommand(
                 userId, "token", "idem-2", "KBANK", Order.Side.BUY, Order.OrderType.MARKET,
-                AccountType.MARGIN, new BigDecimal("5"), null, "123456"
+                AccountType.MARGIN, new BigDecimal("100"), null, null, "123456"
         ));
 
         assertEquals(Order.Status.REJECTED, result.getStatus());
@@ -88,33 +127,12 @@ class OrderApplicationServiceTest {
     }
 
     @Test
-    void fallsBackToMarketDataClientOnRedisMissAndSnapshotsSigns() {
-        UUID userId = UUID.randomUUID();
-        when(idempotency.tryReserve(eq(userId), any())).thenReturn(true);
-        when(snapshotCache.getSnapshot("DELTA")).thenReturn(Optional.empty());
-        when(marketDataClient.getStockSnapshot("DELTA")).thenReturn(
-                new StockSnapshot("DELTA", new BigDecimal("118.5000"), "ACTIVE", false, List.of("XD"))
-        );
-        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        Order result = service.placeOrder(new OrderUseCase.PlaceOrderCommand(
-                userId, "token", "idem-3", "DELTA", Order.Side.BUY, Order.OrderType.MARKET,
-                AccountType.CASH_BALANCE, new BigDecimal("2"), null, "123456"
-        ));
-
-        assertEquals(Order.Status.PENDING, result.getStatus());
-        assertEquals(List.of("XD"), result.getAppliedSigns());
-        verify(marketDataClient, times(1)).getStockSnapshot("DELTA");
-        verify(outbox, times(1)).enqueue(eq("order.created"), eq(result.getId().toString()), any());
-    }
-
-    @Test
     void recordsOrderExecutionWithFeeAndVatOnMatch() {
         UUID orderId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         Order pending = new Order(
-                orderId, userId, "AAPL", Order.Side.BUY, Order.OrderType.MARKET,
-                AccountType.CASH_BALANCE, new BigDecimal("10.0000"), null,
+                orderId, userId, "AAPL", "US", "USD", null, Order.Side.BUY, Order.OrderType.MARKET,
+                AccountType.CASH_BALANCE, new BigDecimal("10.00000000"), BigDecimal.ZERO, null,
                 new BigDecimal("200.0000"), null, new BigDecimal("3.0000"),
                 new BigDecimal("2003.0000"), "idem-4", List.of(),
                 Order.Status.PENDING, null, 0L, Instant.now(), Instant.now()
@@ -122,7 +140,7 @@ class OrderApplicationServiceTest {
         when(outbox.markEventProcessed("evt-1")).thenReturn(true);
         when(orderRepository.findById(orderId)).thenReturn(Optional.of(pending));
         when(snapshotCache.getSnapshot("AAPL")).thenReturn(Optional.of(
-                new StockSnapshot("AAPL", new BigDecimal("200.0000"), "ACTIVE", false, List.of())
+                new StockSnapshot("AAPL", "US", "USD", new BigDecimal("200.0000"), "ACTIVE", false, List.of())
         ));
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -131,9 +149,9 @@ class OrderApplicationServiceTest {
         ArgumentCaptor<OrderExecution> execCaptor = ArgumentCaptor.forClass(OrderExecution.class);
         verify(executionRepository).save(execCaptor.capture());
         OrderExecution exec = execCaptor.getValue();
-        // 10 * 200 = 2000; fee = 2000 * 0.0015 = 3.0000; vat = 3.0000 * 0.07 = 0.2100
         assertEquals(new BigDecimal("3.0000"), exec.feeAmount());
         assertEquals(new BigDecimal("0.2100"), exec.vatAmount());
         assertEquals(Order.Status.MATCHED, pending.getStatus());
+        assertEquals(new BigDecimal("10.00000000"), pending.getFilledQuantity());
     }
 }

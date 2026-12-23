@@ -42,6 +42,8 @@ public class RedisStockSnapshotAdapter implements StockSnapshotCachePort {
             }
             return Optional.of(new StockSnapshot(
                     node.path("symbol").asText(symbol),
+                    node.path("market").asText("US"),
+                    node.path("currency").asText("USD"),
                     new BigDecimal(node.path("lastPrice").asText()),
                     node.path("tradingStatus").asText("ACTIVE"),
                     node.path("cashBalanceOnly").asBoolean(false),

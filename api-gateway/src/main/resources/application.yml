@@ -51,7 +51,7 @@ spring:
         - id: wallet-ledger-service
           uri: ${WALLET_SERVICE_URL:http://localhost:8084}
           predicates:
-            - Path=/api/wallet/**
+            - Path=/api/wallet/**,/api/wallets/**
         - id: portfolio-service
           uri: ${PORTFOLIO_SERVICE_URL:http://localhost:8085}
           predicates:

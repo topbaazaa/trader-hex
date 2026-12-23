@@ -4,6 +4,7 @@ import com.stockapp.market.application.port.in.GetMarketChartUseCase;
 import com.stockapp.market.application.port.out.ExternalMarketDataPort;
 import com.stockapp.market.application.port.out.MarketChartCachePort;
 import com.stockapp.market.domain.exception.MarketDomainException;
+import com.stockapp.market.domain.model.FxRate;
 import com.stockapp.market.domain.model.StockCandle;
 import com.stockapp.market.domain.model.StockQuote;
 import org.springframework.stereotype.Service;
@@ -56,6 +57,16 @@ public class GetMarketChartApplicationService implements GetMarketChartUseCase {
                 cachePort.cacheCandles(normalizedSymbol, normalizedInterval, normalizedRange, candles);
             }
             return candles;
+        });
+    }
+
+    @Override
+    public FxRate getFxRate(String pair) {
+        String normalized = (pair == null || pair.isBlank()) ? "USDTHB" : pair.trim().toUpperCase(Locale.ROOT);
+        return cachePort.getFxRate(normalized).orElseGet(() -> {
+            FxRate fetched = externalMarketDataPort.fetchFxRate(normalized);
+            cachePort.cacheFxRate(normalized, fetched);
+            return fetched;
         });
     }
 

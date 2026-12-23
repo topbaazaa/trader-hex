@@ -15,7 +15,7 @@ public record OrderExecution(
         Instant executedAt
 ) {
     public OrderExecution {
-        executedQty = executedQty.setScale(4, RoundingMode.HALF_UP);
+        executedQty = executedQty.setScale(8, RoundingMode.DOWN);
         executedPrice = executedPrice.setScale(4, RoundingMode.HALF_UP);
         feeAmount = feeAmount.setScale(4, RoundingMode.HALF_UP);
         vatAmount = vatAmount.setScale(4, RoundingMode.HALF_UP);

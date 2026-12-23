@@ -19,7 +19,7 @@ public class Stock {
     private final String market;
     private final String currency;
     private BigDecimal price;
-    private final BigDecimal previousClose;
+    private BigDecimal previousClose;
     private long volume;
     private TradingStatus tradingStatus;
     private boolean cashBalanceOnly;
@@ -118,6 +118,20 @@ public class Stock {
         }
         this.price = newPrice.max(new BigDecimal("0.0100")).setScale(4, RoundingMode.HALF_UP);
         this.volume += Math.max(0L, addedVolume);
+        this.updatedAt = timestamp;
+    }
+
+    /**
+     * Synchronizes price and previousClose with an authoritative external quote feed
+     * without altering tradingStatus or sign postings.
+     */
+    public void syncExternalQuote(BigDecimal lastPrice, BigDecimal prevClose, Instant timestamp) {
+        if (lastPrice != null && lastPrice.compareTo(BigDecimal.ZERO) > 0) {
+            this.price = lastPrice.setScale(4, RoundingMode.HALF_UP);
+        }
+        if (prevClose != null && prevClose.compareTo(BigDecimal.ZERO) > 0) {
+            this.previousClose = prevClose.setScale(4, RoundingMode.HALF_UP);
+        }
         this.updatedAt = timestamp;
     }
 

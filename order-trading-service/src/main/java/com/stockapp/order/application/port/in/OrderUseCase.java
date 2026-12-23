@@ -26,6 +26,7 @@ public interface OrderUseCase {
             Order.OrderType orderType,
             AccountType accountType,
             BigDecimal quantity,
+            BigDecimal amountUsd,
             BigDecimal limitPrice,
             String tradingPin
     ) {}

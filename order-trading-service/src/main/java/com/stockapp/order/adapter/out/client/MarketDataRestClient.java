@@ -33,6 +33,8 @@ public class MarketDataRestClient implements MarketDataClientPort {
             String tradingStatus = res.tradingStatus() != null ? res.tradingStatus() : res.status();
             return new StockSnapshot(
                     res.symbol(),
+                    res.market(),
+                    res.currency(),
                     res.price(),
                     tradingStatus == null ? "ACTIVE" : tradingStatus,
                     Boolean.TRUE.equals(res.cashBalanceOnly()),
@@ -45,6 +47,8 @@ public class MarketDataRestClient implements MarketDataClientPort {
 
     private record QuoteResponse(
             String symbol,
+            String market,
+            String currency,
             BigDecimal price,
             String status,
             String tradingStatus,

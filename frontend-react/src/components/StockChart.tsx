@@ -38,6 +38,12 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
     const el = containerRef.current;
     if (!el || !candles || candles.length === 0) return;
 
+    const getChartHeight = () => {
+      if (window.innerWidth >= 1024) return 400;
+      if (window.innerWidth >= 768) return 340;
+      return 290;
+    };
+
     const chart = createChart(el, {
       layout: {
         background: { type: ColorType.Solid, color: '#0D1117' },
@@ -60,7 +66,7 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
         horzLine: { color: '#475569', width: 1 },
       },
       width: el.clientWidth,
-      height: 290,
+      height: getChartHeight(),
     });
 
     if (mode === 'candle') {
@@ -100,7 +106,10 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
 
     const observer = new ResizeObserver(() => {
       if (containerRef.current) {
-        chart.applyOptions({ width: containerRef.current.clientWidth });
+        chart.applyOptions({
+          width: containerRef.current.clientWidth,
+          height: getChartHeight(),
+        });
       }
     });
     observer.observe(el);
@@ -143,10 +152,10 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
       </div>
 
       {/* Chart Canvas / Skeleton / Error */}
-      <div className="relative min-h-[290px]">
+      <div className="relative min-h-[290px] md:min-h-[340px] lg:min-h-[400px]">
         {isLoading && (
-          <div className="h-[290px] p-4 flex flex-col justify-end gap-2 animate-pulse">
-            <div className="flex items-end gap-2 h-48">
+          <div className="h-[290px] md:h-[340px] lg:h-[400px] p-4 flex flex-col justify-end gap-2 animate-pulse">
+            <div className="flex items-end gap-2 h-48 md:h-64">
               {[42, 65, 50, 78, 60, 88, 72, 95, 68, 84, 58, 90].map((h, idx) => (
                 <div
                   key={idx}
@@ -160,13 +169,13 @@ export const StockChart: React.FC<StockChartProps> = ({ symbol, positive }) => {
         )}
 
         {!isLoading && isError && (
-          <div className="h-[290px] px-6 flex items-center justify-center text-center text-xs text-loss">
+          <div className="h-[290px] md:h-[340px] lg:h-[400px] px-6 flex items-center justify-center text-center text-xs text-loss">
             {(error as Error)?.message || `Unable to load chart data for ${symbol}`}
           </div>
         )}
 
         {!isLoading && !isError && (!candles || candles.length === 0) && (
-          <div className="h-[290px] px-6 flex items-center justify-center text-center text-xs text-ink-secondary">
+          <div className="h-[290px] md:h-[340px] lg:h-[400px] px-6 flex items-center justify-center text-center text-xs text-ink-secondary">
             No candlestick data available for {symbol} ({timeframe}).
           </div>
         )}

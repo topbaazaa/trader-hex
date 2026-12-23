@@ -125,7 +125,7 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
             return true;
         }
         return HttpMethod.GET.equals(method) &&
-                (path.startsWith("/api/market/stocks") || path.startsWith("/api/market/rankings"));
+                (path.startsWith("/api/market/stocks") || path.startsWith("/api/market/rankings") || path.startsWith("/api/market/fx"));
     }
 
     private Mono<Void> writeError(ServerWebExchange exchange, HttpStatus status, String message) {

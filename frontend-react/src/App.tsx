@@ -1,9 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowDownLeft,
   ArrowLeft,
-  ArrowUpRight,
+  ArrowLeftRight,
   BarChart3,
   Clock,
   Home,
@@ -18,15 +17,24 @@ import { api } from './api';
 import { AuthScreen } from './components/AuthScreen';
 import { CashModal } from './components/CashModal';
 import { OrderSheet } from './components/OrderSheet';
-import { StockChart } from './components/StockChart';
+import { PortfolioPage } from './components/PortfolioPage';
 import { Sparkline } from './components/Sparkline';
+import { StockChart } from './components/StockChart';
+import { WalletView } from './components/WalletView';
 import { formatCompact, formatMoney, formatPct, statusBadgeStyle } from './format';
 import { useAuthStore } from './store';
 import type { Stock } from './types';
 
 const SAMPLE_TICKERS = ['SET', 'DELTA', 'PTT', 'ADVANC', 'KBANK', 'AAPL', 'NVDA'];
 
-type Tab = 'home' | 'market' | 'activity';
+const NAV_ITEMS = [
+  { id: 'home', label: 'Portfolio', Icon: Home },
+  { id: 'market', label: 'Markets', Icon: BarChart3 },
+  { id: 'wallet', label: 'Wallet', Icon: WalletIcon },
+  { id: 'activity', label: 'Activity', Icon: Clock },
+] as const;
+
+type Tab = 'home' | 'market' | 'wallet' | 'activity';
 
 export default function App() {
   const { user, accessToken, clearSession } = useAuthStore();
@@ -38,21 +46,29 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activityTab, setActivityTab] = useState<'orders' | 'ledger'>('orders');
   const [orderSheet, setOrderSheet] = useState<{ stock: Stock; side: 'BUY' | 'SELL' } | null>(null);
-  const [cashModal, setCashModal] = useState<'deposit' | 'withdraw' | null>(null);
+  const [cashModal, setCashModal] = useState<{ mode: 'deposit' | 'withdraw'; currency: 'THB' | 'USD' } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3200);
+    setTimeout(() => setToast(null), 3500);
   };
 
   const enabled = Boolean(accessToken && user);
 
-  const walletQ = useQuery({
-    queryKey: ['wallet'],
-    queryFn: api.getWallet,
+  const walletsQ = useQuery({
+    queryKey: ['wallets'],
+    queryFn: api.getWallets,
     enabled,
     refetchInterval: 5000,
+  });
+
+  const fxRateQ = useQuery({
+    queryKey: ['fx', 'USDTHB'],
+    queryFn: () => api.getFxRate('USDTHB'),
+    enabled,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
   });
 
   const portfolioQ = useQuery({
@@ -121,17 +137,35 @@ export default function App() {
     return <AuthScreen />;
   }
 
-  const totalEquity =
-    (portfolioQ.data?.totalMarketValue ?? 0) + (walletQ.data?.totalBalance ?? 0);
-  const pnl = portfolioQ.data?.totalUnrealizedPnL ?? 0;
-  const pnlPct = portfolioQ.data?.totalUnrealizedPnLPercent ?? 0;
-  const isPositive = pnl >= 0;
+  const thbWallet = walletsQ.data?.find((w) => w.currency === 'THB');
+  const usdWallet = walletsQ.data?.find((w) => w.currency === 'USD');
+  const usdThbRate = Number(fxRateQ.data?.rate ?? portfolioQ.data?.usdThbRate ?? 34);
 
   const refreshAll = () => {
-    queryClient.invalidateQueries({ queryKey: ['wallet'] });
+    queryClient.invalidateQueries({ queryKey: ['wallets'] });
     queryClient.invalidateQueries({ queryKey: ['portfolio'] });
+    queryClient.invalidateQueries({ queryKey: ['portfolio-summary'] });
+    queryClient.invalidateQueries({ queryKey: ['portfolio-holdings'] });
+    queryClient.invalidateQueries({ queryKey: ['portfolio-history'] });
     queryClient.invalidateQueries({ queryKey: ['orders'] });
     queryClient.invalidateQueries({ queryKey: ['ledger'] });
+    queryClient.invalidateQueries({ queryKey: ['fx', 'USDTHB'] });
+  };
+
+  const handleTradeSymbol = async (symbol: string, side: 'BUY' | 'SELL') => {
+    const existing =
+      (stocksQ.data ?? []).find((s) => s.symbol === symbol) ||
+      (watchlistQ.data ?? []).find((s) => s.symbol === symbol);
+    if (existing) {
+      setOrderSheet({ stock: existing, side });
+      return;
+    }
+    try {
+      const fetched = await api.getStock(symbol);
+      setOrderSheet({ stock: fetched, side });
+    } catch (err: any) {
+      showToast(err.message || `Cannot load ${symbol} for trading`);
+    }
   };
 
   const toggleWatchlist = async (symbol: string) => {
@@ -165,6 +199,11 @@ export default function App() {
     queryClient.clear();
   };
 
+  const switchTab = (next: Tab) => {
+    setSelectedSymbol(null);
+    setTab(next);
+  };
+
   const detailStock = detailStockQ.data;
   const liveQuote = externalQuoteQ.data;
   const displayPrice = liveQuote?.lastPrice ?? detailStock?.price ?? 0;
@@ -175,6 +214,8 @@ export default function App() {
   const detailPositive = Number(displayChangePct) >= 0;
   const detailSigns = detailStock?.activeSigns ?? [];
   const detailHolding = portfolioQ.data?.holdings.find((h) => h.symbol === selectedSymbol);
+  const detailIsSet = detailStock?.market === 'SET' || displayCurrency === 'THB';
+  const detailWallet = detailIsSet ? thbWallet : usdWallet;
 
   const renderStockRow = (s: Stock) => {
     const pos = Number(s.changePercent) >= 0;
@@ -182,11 +223,14 @@ export default function App() {
       <button
         key={s.symbol}
         onClick={() => setSelectedSymbol(s.symbol)}
-        className="w-full flex items-center justify-between py-3 px-3 rounded-2xl hover:bg-bg-elevated/70 transition text-left"
+        className="w-full flex items-center justify-between py-3 px-3.5 rounded-2xl hover:bg-bg-elevated/70 transition text-left"
       >
         <div className="min-w-0 flex-1 pr-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <span className="font-bold text-sm">{s.symbol}</span>
+            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-bg-elevated text-ink-secondary border border-line">
+              {s.market === 'SET' ? 'SET' : 'US'}
+            </span>
             {s.status !== 'ACTIVE' && (
               <span
                 className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${statusBadgeStyle(
@@ -203,7 +247,7 @@ export default function App() {
         <Sparkline seed={s.symbol} positive={pos} />
 
         <div className="text-right pl-3 w-24 shrink-0">
-          <div className="text-sm font-bold tabular">{formatMoney(s.price)}</div>
+          <div className="text-sm font-bold tabular">{formatMoney(s.price, s.currency)}</div>
           <div className={`text-xs font-semibold tabular ${pos ? 'text-gain' : 'text-loss'}`}>
             {formatPct(s.changePercent)}
           </div>
@@ -213,206 +257,413 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-bg-primary text-ink-primary flex justify-center">
-      <div className="w-full max-w-lg min-h-screen flex flex-col relative pb-20">
-        {/* Top Toast */}
-        {toast && (
-          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-bg-elevated border border-line text-xs font-semibold shadow-xl">
-            {toast}
+    <div className="min-h-screen bg-bg-primary text-ink-primary flex">
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-bg-elevated border border-line text-xs font-semibold shadow-xl max-w-[90vw] text-center">
+          {toast}
+        </div>
+      )}
+
+      {/* DESKTOP SIDEBAR (lg+) */}
+      <aside className="hidden lg:flex flex-col justify-between w-60 shrink-0 bg-bg-card border-r border-line sticky top-0 h-screen overflow-y-auto p-5">
+        <div className="space-y-6">
+          <button
+            type="button"
+            onClick={() => switchTab('home')}
+            className="flex items-center gap-3 text-left"
+          >
+            <div className="w-10 h-10 rounded-2xl bg-gain/15 border border-gain/30 flex items-center justify-center">
+              <TrendingUp className="w-5 h-5 text-gain" />
+            </div>
+            <div>
+              <div className="font-bold text-base tracking-tight">HexaTrade</div>
+              <div className="text-[11px] text-ink-secondary">SET &amp; US Paper Trading</div>
+            </div>
+          </button>
+
+          <nav className="space-y-1.5">
+            {NAV_ITEMS.map(({ id, label, Icon }) => {
+              const active = !selectedSymbol && tab === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => switchTab(id)}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
+                    active
+                      ? 'bg-gain/15 text-gain border border-gain/25'
+                      : 'text-ink-secondary hover:text-ink-primary hover:bg-bg-elevated/60 border border-transparent'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Compact Dual Wallet Summary (click to open Wallet & FX) */}
+          <button
+            type="button"
+            onClick={() => switchTab('wallet')}
+            className="w-full text-left p-3.5 rounded-2xl bg-bg-primary border border-line hover:border-gain/40 transition space-y-2 text-xs"
+          >
+            <div className="flex justify-between">
+              <span className="text-ink-secondary">🇹🇭 THB</span>
+              <span className="font-bold tabular">{formatMoney(thbWallet?.availableBalance ?? 0, 'THB')}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-ink-secondary">🇺🇸 USD</span>
+              <span className="font-bold tabular">{formatMoney(usdWallet?.availableBalance ?? 0, 'USD')}</span>
+            </div>
+            <div className="pt-1.5 border-t border-line/70 flex justify-between text-[11px] text-accent font-semibold tabular">
+              <span>FX Exchange</span>
+              <span>1 USD = {usdThbRate.toFixed(2)}</span>
+            </div>
+          </button>
+
+          <div className="pt-1 border-t border-line/70">
+            <div className="text-[10px] font-bold text-ink-muted uppercase tracking-wider px-2 mb-2">
+              Quick Live Charts
+            </div>
+            <div className="flex flex-wrap gap-1.5 px-1">
+              {SAMPLE_TICKERS.map((sym) => (
+                <button
+                  key={sym}
+                  type="button"
+                  onClick={() => setSelectedSymbol(sym)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                    selectedSymbol === sym
+                      ? 'bg-accent/15 border-accent/40 text-accent'
+                      : 'bg-bg-primary border-line text-ink-secondary hover:text-ink-primary'
+                  }`}
+                >
+                  {sym}
+                </button>
+              ))}
+            </div>
           </div>
-        )}
+        </div>
+
+        {/* User Footer */}
+        <div className="pt-4 border-t border-line/70 space-y-3">
+          <div className="px-1">
+            <div className="text-sm font-semibold truncate">{user.fullName}</div>
+            <div className="text-[11px] text-ink-secondary truncate">{user.email}</div>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-bg-primary border border-line text-xs font-semibold text-ink-secondary hover:text-loss hover:border-loss/40 transition"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* MAIN CONTENT SHELL */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen pb-20 md:pb-8">
+        {/* TABLET TOP BAR (md to lg) */}
+        <header className="hidden md:flex lg:hidden items-center justify-between px-6 py-3.5 bg-bg-card/90 backdrop-blur-md border-b border-line sticky top-0 z-20">
+          <button
+            type="button"
+            onClick={() => switchTab('home')}
+            className="flex items-center gap-2.5"
+          >
+            <div className="w-9 h-9 rounded-xl bg-gain/15 border border-gain/30 flex items-center justify-center">
+              <TrendingUp className="w-5 h-5 text-gain" />
+            </div>
+            <span className="font-bold text-base tracking-tight">HexaTrade</span>
+          </button>
+
+          <nav className="flex items-center gap-1 bg-bg-primary p-1 rounded-xl border border-line">
+            {NAV_ITEMS.map(({ id, label, Icon }) => {
+              const active = !selectedSymbol && tab === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => switchTab(id)}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                    active ? 'bg-bg-elevated text-gain' : 'text-ink-secondary hover:text-ink-primary'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <button
+            onClick={handleLogout}
+            title="Logout"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-bg-primary border border-line text-xs font-semibold text-ink-secondary hover:text-loss transition"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="max-w-[90px] truncate">{user.fullName}</span>
+          </button>
+        </header>
 
         {/* STOCK DETAIL VIEW */}
         {selectedSymbol ? (
-          <div className="flex-1 flex flex-col">
-            <header className="flex items-center justify-between p-4 sticky top-0 bg-bg-primary/90 backdrop-blur-md z-20">
-              <button
-                onClick={() => setSelectedSymbol(null)}
-                className="p-2 rounded-full bg-bg-card border border-line"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-              <div className="text-center">
-                <div className="font-bold text-base flex items-center justify-center gap-1.5 flex-wrap">
-                  <span>{selectedSymbol}</span>
-                  {detailSigns.map((sign) => (
-                    <span
-                      key={sign}
-                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${statusBadgeStyle(
-                        sign === 'H' || sign === 'SP' || sign === 'P' ? 'HALT' : sign === 'XD' ? 'XD' : 'CASH_BALANCE'
-                      )}`}
-                    >
-                      {sign}
-                    </span>
-                  ))}
-                  {detailStock && detailSigns.length === 0 && detailStock.status !== 'ACTIVE' && (
-                    <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded border ${statusBadgeStyle(
-                        detailStock.status
-                      )}`}
-                    >
-                      {detailStock.status === 'CASH_BALANCE' ? 'CASH' : detailStock.status}
-                    </span>
-                  )}
-                </div>
-                <div className="text-[11px] text-ink-secondary">
-                  {detailStock?.name ?? (liveQuote ? `Live Quote (${displayCurrency})` : 'Loading...')}
+          <div className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 lg:px-8 pt-4 md:pt-6 pb-24 lg:pb-10">
+            <header className="flex items-center justify-between mb-4 md:mb-6">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setSelectedSymbol(null)}
+                  className="p-2 rounded-full bg-bg-card border border-line hover:bg-bg-elevated transition"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <div>
+                  <div className="font-bold text-lg md:text-xl flex items-center gap-2 flex-wrap">
+                    <span>{selectedSymbol}</span>
+                    {detailStock && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-bg-elevated text-ink-secondary border border-line">
+                        {detailStock.market === 'SET' ? 'SET • THB' : 'US • USD'}
+                      </span>
+                    )}
+                    {detailSigns.map((sign) => (
+                      <span
+                        key={sign}
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${statusBadgeStyle(
+                          sign === 'H' || sign === 'SP' || sign === 'P'
+                            ? 'HALT'
+                            : sign === 'XD'
+                            ? 'XD'
+                            : 'CASH_BALANCE'
+                        )}`}
+                      >
+                        {sign}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="text-xs text-ink-secondary">
+                    {detailStock?.name ?? (liveQuote ? `Live Quote (${displayCurrency})` : 'Loading...')}
+                  </div>
                 </div>
               </div>
-              {detailStock ? (
+
+              {detailStock && (
                 <button
                   onClick={() => toggleWatchlist(detailStock.symbol)}
-                  className="p-2 rounded-full bg-bg-card border border-line"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-bg-card border border-line hover:bg-bg-elevated transition text-xs font-semibold"
                 >
                   <Star
-                    className={`w-5 h-5 ${
+                    className={`w-4 h-4 ${
                       watchlistSet.has(detailStock.symbol)
                         ? 'fill-amber-400 text-amber-400'
                         : 'text-ink-secondary'
                     }`}
                   />
+                  <span className="hidden sm:inline">
+                    {watchlistSet.has(detailStock.symbol) ? 'Watching' : 'Watch'}
+                  </span>
                 </button>
-              ) : (
-                <div className="w-9 h-9" />
               )}
             </header>
 
-            <div className="px-4 space-y-4">
-              {/* Quick ticker switcher */}
-              <div className="flex gap-1.5 overflow-x-auto pb-1">
-                {SAMPLE_TICKERS.map((sym) => (
-                  <button
-                    key={sym}
-                    type="button"
-                    onClick={() => setSelectedSymbol(sym)}
-                    className={`px-3 py-1 rounded-full text-[11px] font-bold shrink-0 border transition ${
-                      selectedSymbol === sym
-                        ? 'bg-accent/15 border-accent/40 text-accent'
-                        : 'bg-bg-card border-line text-ink-secondary hover:text-ink-primary'
-                    }`}
-                  >
-                    {sym}
-                  </button>
-                ))}
-              </div>
-
-              <div>
-                <div className="text-3xl font-bold tabular">
-                  {externalQuoteQ.isLoading && !detailStock
-                    ? '—'
-                    : formatMoney(displayPrice, displayCurrency)}
-                </div>
-                <div
-                  className={`inline-flex items-center gap-1 text-sm font-semibold mt-1 tabular ${
-                    detailPositive ? 'text-gain' : 'text-loss'
+            <div className="flex lg:hidden gap-1.5 overflow-x-auto pb-3">
+              {SAMPLE_TICKERS.map((sym) => (
+                <button
+                  key={sym}
+                  type="button"
+                  onClick={() => setSelectedSymbol(sym)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold shrink-0 border transition ${
+                    selectedSymbol === sym
+                      ? 'bg-accent/15 border-accent/40 text-accent'
+                      : 'bg-bg-card border-line text-ink-secondary hover:text-ink-primary'
                   }`}
                 >
-                  {detailPositive ? (
-                    <TrendingUp className="w-4 h-4" />
-                  ) : (
-                    <TrendingDown className="w-4 h-4" />
-                  )}
-                  {displayChange >= 0 ? '+' : ''}
-                  {Number(displayChange).toFixed(2)} ({formatPct(displayChangePct)})
-                </div>
-                {liveQuote && (
-                  <span className="ml-2 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-bg-elevated text-ink-secondary border border-line">
-                    Live • {liveQuote.currency}
-                  </span>
-                )}
-              </div>
-
-              <StockChart symbol={selectedSymbol} positive={detailPositive} />
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
-                  <div className="text-[11px] text-ink-secondary">Previous Close</div>
-                  <div className="font-bold text-sm mt-0.5 tabular">
-                    {formatMoney(displayPrevClose, displayCurrency)}
-                  </div>
-                </div>
-                <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
-                  <div className="text-[11px] text-ink-secondary">Volume</div>
-                  <div className="font-bold text-sm mt-0.5 tabular">
-                    {detailStock ? formatCompact(detailStock.volume) : '—'}
-                  </div>
-                </div>
-                {detailStock && (
-                  <>
-                    <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
-                      <div className="text-[11px] text-ink-secondary">Trading Status</div>
-                      <div className="font-bold text-sm mt-0.5">
-                        {detailStock.tradingStatus ?? detailStock.status}
-                        {detailStock.cashBalanceOnly ? ' (Cash Balance)' : ''}
-                      </div>
-                    </div>
-                    <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
-                      <div className="text-[11px] text-ink-secondary">Sector</div>
-                      <div className="font-bold text-sm mt-0.5">{detailStock.sector}</div>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {detailHolding && (
-                <div className="p-4 rounded-2xl bg-bg-card border border-line space-y-2">
-                  <div className="text-xs font-bold text-ink-secondary uppercase tracking-wider">
-                    Your Position
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    <div>
-                      <div className="text-ink-secondary">Shares</div>
-                      <div className="font-bold text-sm tabular">
-                        {Number(detailHolding.totalQuantity).toFixed(2)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-ink-secondary">Avg Cost</div>
-                      <div className="font-bold text-sm tabular">
-                        {formatMoney(detailHolding.averageCost)}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-ink-secondary">P&L</div>
-                      <div
-                        className={`font-bold text-sm tabular ${
-                          detailHolding.unrealizedPnL >= 0 ? 'text-gain' : 'text-loss'
-                        }`}
-                      >
-                        {formatPct(detailHolding.unrealizedPnLPercent)}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
+                  {sym}
+                </button>
+              ))}
             </div>
 
-            {/* Sticky Buy / Sell Bar */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 md:gap-6 items-start">
+              <div className="lg:col-span-2 space-y-4 md:space-y-5">
+                <div>
+                  <div className="flex items-baseline gap-3 flex-wrap">
+                    <div className="text-3xl md:text-4xl font-bold tabular">
+                      {externalQuoteQ.isLoading && !detailStock
+                        ? '—'
+                        : formatMoney(displayPrice, displayCurrency)}
+                    </div>
+                    {liveQuote && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-bg-elevated text-ink-secondary border border-line">
+                        Live • {liveQuote.currency}
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className={`inline-flex items-center gap-1 text-sm md:text-base font-semibold mt-1 tabular ${
+                      detailPositive ? 'text-gain' : 'text-loss'
+                    }`}
+                  >
+                    {detailPositive ? (
+                      <TrendingUp className="w-4 h-4" />
+                    ) : (
+                      <TrendingDown className="w-4 h-4" />
+                    )}
+                    {displayChange >= 0 ? '+' : ''}
+                    {Number(displayChange).toFixed(2)} ({formatPct(displayChangePct)})
+                  </div>
+                </div>
+
+                <StockChart symbol={selectedSymbol} positive={detailPositive} />
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
+                    <div className="text-[11px] text-ink-secondary">Previous Close</div>
+                    <div className="font-bold text-sm mt-0.5 tabular">
+                      {formatMoney(displayPrevClose, displayCurrency)}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
+                    <div className="text-[11px] text-ink-secondary">Volume</div>
+                    <div className="font-bold text-sm mt-0.5 tabular">
+                      {detailStock ? formatCompact(detailStock.volume) : '—'}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
+                    <div className="text-[11px] text-ink-secondary">Trading Rule</div>
+                    <div className="font-bold text-sm mt-0.5">
+                      {detailIsSet ? 'Board Lot ×100' : 'Fractional USD'}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-bg-card border border-line">
+                    <div className="text-[11px] text-ink-secondary">Status</div>
+                    <div className="font-bold text-sm mt-0.5 truncate">
+                      {detailStock ? detailStock.tradingStatus ?? detailStock.status : 'LIVE'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Trade Panel (Desktop/Laptop) */}
+              <div className="hidden lg:flex flex-col gap-4 sticky top-6">
+                <div className="p-5 rounded-3xl bg-bg-card border border-line space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold">Trade {selectedSymbol}</h3>
+                    <span className="text-[11px] text-ink-secondary tabular">
+                      {detailIsSet ? 'THB' : 'USD'}:{' '}
+                      {formatMoney(detailWallet?.availableBalance ?? 0, detailIsSet ? 'THB' : 'USD')}
+                    </span>
+                  </div>
+
+                  {detailStock ? (
+                    <>
+                      <div className="text-xs text-ink-secondary space-y-1.5 bg-bg-primary p-3.5 rounded-2xl border border-line">
+                        <div className="flex justify-between">
+                          <span>Settlement Wallet</span>
+                          <span className="font-semibold text-ink-primary">
+                            {detailIsSet ? 'THB Wallet' : 'USD Wallet'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Order Unit</span>
+                          <span className="font-semibold text-ink-primary">
+                            {detailIsSet ? 'Shares (×100)' : 'Amount (USD)'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Account Rule</span>
+                          <span className="font-semibold text-ink-primary">
+                            {detailStock.cashBalanceOnly ? 'Cash Balance Only' : 'All Accounts'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <button
+                          onClick={() => setOrderSheet({ stock: detailStock, side: 'BUY' })}
+                          className="py-3 rounded-2xl bg-gain text-bg-primary font-bold text-sm hover:brightness-110 transition"
+                        >
+                          Buy
+                        </button>
+                        <button
+                          onClick={() => setOrderSheet({ stock: detailStock, side: 'SELL' })}
+                          className="py-3 rounded-2xl bg-loss text-white font-bold text-sm hover:brightness-110 transition"
+                        >
+                          Sell
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="p-4 rounded-2xl bg-bg-primary border border-line text-xs text-ink-secondary text-center">
+                      Live Yahoo Finance chart ({selectedSymbol}) — view-only ticker.
+                    </div>
+                  )}
+                </div>
+
+                {detailHolding && (
+                  <div className="p-5 rounded-3xl bg-bg-card border border-line space-y-3">
+                    <div className="text-xs font-bold text-ink-secondary uppercase tracking-wider">
+                      Your Position
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <div className="text-ink-secondary">Shares</div>
+                        <div className="font-bold text-base tabular">
+                          {detailHolding.market === 'SET'
+                            ? Number(detailHolding.totalQuantity).toFixed(0)
+                            : Number(detailHolding.totalQuantity).toFixed(6)}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-ink-secondary">Avg Cost</div>
+                        <div className="font-bold text-base tabular">
+                          {formatMoney(detailHolding.averageCost, detailHolding.currency)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-ink-secondary">Market Value</div>
+                        <div className="font-bold text-sm tabular">
+                          {formatMoney(detailHolding.marketValue, detailHolding.currency)}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-ink-secondary">Unrealized P&amp;L</div>
+                        <div
+                          className={`font-bold text-sm tabular ${
+                            detailHolding.unrealizedPnL >= 0 ? 'text-gain' : 'text-loss'
+                          }`}
+                        >
+                          {formatPct(detailHolding.unrealizedPnLPercent)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
             {detailStock ? (
-              <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg p-4 bg-bg-primary/95 backdrop-blur-md border-t border-line grid grid-cols-2 gap-3 safe-bottom z-30">
-                <button
-                  onClick={() => setOrderSheet({ stock: detailStock, side: 'BUY' })}
-                  className="py-3.5 rounded-2xl bg-gain text-bg-primary font-bold text-sm hover:brightness-110 transition"
-                >
-                  Buy {detailStock.symbol}
-                </button>
-                <button
-                  onClick={() => setOrderSheet({ stock: detailStock, side: 'SELL' })}
-                  className="py-3.5 rounded-2xl bg-loss text-white font-bold text-sm hover:brightness-110 transition"
-                >
-                  Sell {detailStock.symbol}
-                </button>
+              <div className="lg:hidden fixed bottom-0 inset-x-0 p-4 bg-bg-primary/95 backdrop-blur-md border-t border-line safe-bottom z-30">
+                <div className="max-w-xl mx-auto grid grid-cols-2 gap-3">
+                  <button
+                    onClick={() => setOrderSheet({ stock: detailStock, side: 'BUY' })}
+                    className="py-3.5 rounded-2xl bg-gain text-bg-primary font-bold text-sm hover:brightness-110 transition"
+                  >
+                    Buy {detailStock.symbol}
+                  </button>
+                  <button
+                    onClick={() => setOrderSheet({ stock: detailStock, side: 'SELL' })}
+                    className="py-3.5 rounded-2xl bg-loss text-white font-bold text-sm hover:brightness-110 transition"
+                  >
+                    Sell {detailStock.symbol}
+                  </button>
+                </div>
               </div>
             ) : (
-              <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg p-3.5 bg-bg-primary/95 backdrop-blur-md border-t border-line text-center text-xs text-ink-secondary safe-bottom z-30">
+              <div className="lg:hidden fixed bottom-0 inset-x-0 p-3.5 bg-bg-primary/95 backdrop-blur-md border-t border-line text-center text-xs text-ink-secondary safe-bottom z-30">
                 Viewing live market chart from Yahoo Finance ({selectedSymbol}) — view-only ticker
               </div>
             )}
           </div>
         ) : (
           <>
-            {/* Top App Header */}
-            <header className="flex items-center justify-between px-4 pt-5 pb-3">
+            {/* MOBILE HEADER (< md) */}
+            <header className="flex md:hidden items-center justify-between px-4 pt-5 pb-3">
               <div>
                 <p className="text-xs text-ink-secondary">Welcome back,</p>
                 <h1 className="text-lg font-bold tracking-tight">{user.fullName}</h1>
@@ -426,129 +677,72 @@ export default function App() {
               </button>
             </header>
 
-            <main className="px-4 space-y-5 flex-1">
-              {/* HOME TAB */}
+            <main className="w-full max-w-6xl mx-auto px-4 md:px-6 lg:px-8 pt-2 md:pt-6 space-y-6 flex-1">
+              {/* Desktop Page Title */}
+              <div className="hidden lg:flex items-center justify-between">
+                <div>
+                  <h1 className="text-2xl font-bold tracking-tight">
+                    {tab === 'home'
+                      ? 'Portfolio Overview'
+                      : tab === 'market'
+                      ? 'Markets Discovery'
+                      : tab === 'wallet'
+                      ? 'Multi-Currency Wallets & FX'
+                      : 'Orders & Wallet Ledger'}
+                  </h1>
+                  <p className="text-xs text-ink-secondary mt-0.5">
+                    {tab === 'home'
+                      ? 'Total Net Worth converted to THB using live USD/THB rate'
+                      : tab === 'market'
+                      ? 'Live SET & US stocks synced with Yahoo Finance and Redis ZSET rankings'
+                      : tab === 'wallet'
+                      ? 'Manage separate THB & USD paper trading wallets with instant FX exchange'
+                      : 'Track SET/US order executions and immutable multi-currency ledger'}
+                  </p>
+                </div>
+                {tab === 'home' && (
+                  <button
+                    onClick={() => switchTab('wallet')}
+                    className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-accent/15 border border-accent/30 text-accent font-bold text-xs hover:bg-accent/20 transition"
+                  >
+                    <ArrowLeftRight className="w-4 h-4" /> FX Exchange (1 USD = {usdThbRate.toFixed(2)} THB)
+                  </button>
+                )}
+              </div>
+
+              {/* HOME / PORTFOLIO TAB */}
               {tab === 'home' && (
-                <>
-                  <section className="rounded-3xl bg-gradient-to-br from-bg-card to-bg-elevated border border-line p-5">
-                    <div className="flex items-center justify-between text-xs text-ink-secondary mb-1">
-                      <span>Total Portfolio Value</span>
-                      <span className="inline-flex items-center gap-1">
-                        <WalletIcon className="w-3.5 h-3.5" />
-                        Cash {formatMoney(walletQ.data?.availableBalance ?? 0)}
-                      </span>
-                    </div>
-                    <div className="text-3xl font-bold tracking-tight tabular">
-                      {formatMoney(totalEquity)}
-                    </div>
-                    <div className="flex items-center gap-2 mt-2">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold tabular ${
-                          isPositive ? 'bg-gain/15 text-gain' : 'bg-loss/15 text-loss'
-                        }`}
-                      >
-                        {isPositive ? (
-                          <TrendingUp className="w-3.5 h-3.5" />
-                        ) : (
-                          <TrendingDown className="w-3.5 h-3.5" />
-                        )}
-                        {formatMoney(pnl)} ({formatPct(pnlPct)})
-                      </span>
-                      {(walletQ.data?.lockedBalance ?? 0) > 0 && (
-                        <span className="text-[11px] text-ink-secondary tabular">
-                          Locked: {formatMoney(walletQ.data?.lockedBalance)}
-                        </span>
-                      )}
-                    </div>
+                <PortfolioPage
+                  orders={ordersQ.data ?? []}
+                  watchlist={watchlistQ.data ?? []}
+                  usdThbFallback={usdThbRate}
+                  onSelectSymbol={(sym) => setSelectedSymbol(sym)}
+                  onTradeSymbol={handleTradeSymbol}
+                  onOpenCash={(mode, currency) => setCashModal({ mode, currency })}
+                  onOpenWallet={() => switchTab('wallet')}
+                  onOpenMarkets={() => switchTab('market')}
+                  onCancelOrder={handleCancelOrder}
+                  renderWatchlistRow={renderStockRow}
+                />
+              )}
 
-                    <div className="grid grid-cols-2 gap-2.5 mt-4">
-                      <button
-                        onClick={() => setCashModal('deposit')}
-                        className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gain text-bg-primary font-bold text-xs"
-                      >
-                        <ArrowDownLeft className="w-4 h-4" /> Deposit
-                      </button>
-                      <button
-                        onClick={() => setCashModal('withdraw')}
-                        className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-bg-primary border border-line text-ink-primary font-bold text-xs"
-                      >
-                        <ArrowUpRight className="w-4 h-4" /> Withdraw
-                      </button>
-                    </div>
-                  </section>
-
-                  {/* Holdings */}
-                  <section>
-                    <div className="flex items-center justify-between mb-2">
-                      <h2 className="text-sm font-bold">My Holdings</h2>
-                      <span className="text-xs text-ink-secondary">
-                        {portfolioQ.data?.holdings.length ?? 0} assets
-                      </span>
-                    </div>
-                    <div className="bg-bg-card border border-line rounded-3xl p-2 divide-y divide-line/60">
-                      {(portfolioQ.data?.holdings ?? []).length === 0 ? (
-                        <div className="p-5 text-center text-xs text-ink-secondary">
-                          No holdings yet. Explore the Market tab to place your first trade!
-                        </div>
-                      ) : (
-                        portfolioQ.data!.holdings.map((h) => (
-                          <button
-                            key={h.symbol}
-                            onClick={() => setSelectedSymbol(h.symbol)}
-                            className="w-full flex items-center justify-between p-3 hover:bg-bg-elevated/60 rounded-2xl transition text-left"
-                          >
-                            <div>
-                              <div className="font-bold text-sm">{h.symbol}</div>
-                              <div className="text-xs text-ink-secondary tabular">
-                                {Number(h.totalQuantity).toFixed(2)} shares • Avg{' '}
-                                {formatMoney(h.averageCost)}
-                              </div>
-                            </div>
-                            <div className="text-right">
-                              <div className="font-bold text-sm tabular">
-                                {formatMoney(h.marketValue)}
-                              </div>
-                              <div
-                                className={`text-xs font-semibold tabular ${
-                                  h.unrealizedPnL >= 0 ? 'text-gain' : 'text-loss'
-                                }`}
-                              >
-                                {formatPct(h.unrealizedPnLPercent)}
-                              </div>
-                            </div>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  </section>
-
-                  {/* Watchlist */}
-                  <section>
-                    <div className="flex items-center justify-between mb-2">
-                      <h2 className="text-sm font-bold">Watchlist</h2>
-                      <button
-                        onClick={() => setTab('market')}
-                        className="text-xs font-semibold text-gain"
-                      >
-                        Explore All
-                      </button>
-                    </div>
-                    <div className="bg-bg-card border border-line rounded-3xl p-1">
-                      {(watchlistQ.data ?? []).length === 0 ? (
-                        <div className="p-5 text-center text-xs text-ink-secondary">
-                          Star stocks in Market to pin them here.
-                        </div>
-                      ) : (
-                        watchlistQ.data!.map(renderStockRow)
-                      )}
-                    </div>
-                  </section>
-                </>
+              {/* WALLET & FX TAB */}
+              {tab === 'wallet' && (
+                <WalletView
+                  thbWallet={thbWallet}
+                  usdWallet={usdWallet}
+                  fxRate={fxRateQ.data}
+                  onOpenCash={(mode, currency) => setCashModal({ mode, currency })}
+                  onExchangeSuccess={(msg) => {
+                    showToast(msg);
+                    refreshAll();
+                  }}
+                />
               )}
 
               {/* MARKET TAB */}
               {tab === 'market' && (
-                <>
+                <div className="space-y-5">
                   <div className="space-y-2.5">
                     <form
                       onSubmit={(e) => {
@@ -556,7 +750,7 @@ export default function App() {
                         const trimmed = searchQuery.trim().toUpperCase();
                         if (trimmed) setSelectedSymbol(trimmed);
                       }}
-                      className="relative"
+                      className="relative max-w-2xl"
                     >
                       <Search className="w-4 h-4 text-ink-secondary absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
@@ -567,7 +761,9 @@ export default function App() {
                       />
                     </form>
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                      <span className="text-[10px] font-semibold text-ink-muted shrink-0 uppercase">Live:</span>
+                      <span className="text-[10px] font-semibold text-ink-muted shrink-0 uppercase">
+                        Live:
+                      </span>
                       {SAMPLE_TICKERS.map((sym) => (
                         <button
                           key={sym}
@@ -579,65 +775,60 @@ export default function App() {
                         </button>
                       ))}
                     </div>
-                    {searchQuery.trim() && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedSymbol(searchQuery.trim().toUpperCase())}
-                        className="w-full py-2.5 rounded-2xl bg-accent/15 border border-accent/30 text-accent text-xs font-bold hover:bg-accent/20 transition"
-                      >
-                        Open Live Yahoo Chart for &ldquo;{searchQuery.trim().toUpperCase()}&rdquo;
-                      </button>
-                    )}
                   </div>
 
-                  {!searchQuery && (
-                    <section>
-                      <div className="flex gap-2 mb-3">
-                        {([
-                          ['gainers', 'Top Gainers'],
-                          ['losers', 'Top Losers'],
-                          ['volume', 'Most Active'],
-                        ] as const).map(([key, label]) => (
-                          <button
-                            key={key}
-                            onClick={() => setRankingTab(key)}
-                            className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${
-                              rankingTab === key
-                                ? 'bg-gain/15 border-gain/40 text-gain'
-                                : 'bg-bg-card border-line text-ink-secondary'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="bg-bg-card border border-line rounded-3xl p-1">
-                        {(rankingsQ.data ?? []).slice(0, 5).map(renderStockRow)}
+                  <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
+                    {!searchQuery && (
+                      <section className="xl:col-span-1">
+                        <div className="flex gap-2 mb-3 flex-wrap">
+                          {([
+                            ['gainers', 'Top Gainers'],
+                            ['losers', 'Top Losers'],
+                            ['volume', 'Most Active'],
+                          ] as const).map(([key, label]) => (
+                            <button
+                              key={key}
+                              onClick={() => setRankingTab(key)}
+                              className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${
+                                rankingTab === key
+                                  ? 'bg-gain/15 border-gain/40 text-gain'
+                                  : 'bg-bg-card border-line text-ink-secondary'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="bg-bg-card border border-line rounded-3xl p-1.5">
+                          {(rankingsQ.data ?? []).slice(0, 6).map(renderStockRow)}
+                        </div>
+                      </section>
+                    )}
+
+                    <section className={searchQuery ? 'xl:col-span-3' : 'xl:col-span-2'}>
+                      <h2 className="text-sm font-bold mb-3">
+                        {searchQuery ? 'Search Results' : 'All Markets (SET & US)'}
+                      </h2>
+                      <div className="bg-bg-card border border-line rounded-3xl p-2">
+                        {(stocksQ.data ?? []).length === 0 ? (
+                          <div className="p-6 text-center text-xs text-ink-secondary">
+                            No matching stocks found.
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-1">
+                            {stocksQ.data!.map(renderStockRow)}
+                          </div>
+                        )}
                       </div>
                     </section>
-                  )}
-
-                  <section>
-                    <h2 className="text-sm font-bold mb-2">
-                      {searchQuery ? 'Search Results' : 'All Markets'}
-                    </h2>
-                    <div className="bg-bg-card border border-line rounded-3xl p-1">
-                      {(stocksQ.data ?? []).length === 0 ? (
-                        <div className="p-5 text-center text-xs text-ink-secondary">
-                          No matching stocks found.
-                        </div>
-                      ) : (
-                        stocksQ.data!.map(renderStockRow)
-                      )}
-                    </div>
-                  </section>
-                </>
+                  </div>
+                </div>
               )}
 
               {/* ACTIVITY TAB */}
               {tab === 'activity' && (
-                <>
-                  <div className="grid grid-cols-2 bg-bg-card p-1 rounded-2xl border border-line">
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 max-w-md bg-bg-card p-1 rounded-2xl border border-line">
                     {(['orders', 'ledger'] as const).map((t) => (
                       <button
                         key={t}
@@ -654,13 +845,13 @@ export default function App() {
                   </div>
 
                   {activityTab === 'orders' ? (
-                    <div className="space-y-2.5">
-                      {(ordersQ.data ?? []).length === 0 ? (
-                        <div className="p-8 bg-bg-card border border-line rounded-3xl text-center text-xs text-ink-secondary">
-                          No orders placed yet.
-                        </div>
-                      ) : (
-                        ordersQ.data!.map((o) => (
+                    (ordersQ.data ?? []).length === 0 ? (
+                      <div className="p-8 bg-bg-card border border-line rounded-3xl text-center text-xs text-ink-secondary">
+                        No orders placed yet.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {ordersQ.data!.map((o) => (
                           <div
                             key={o.id}
                             className="p-4 rounded-2xl bg-bg-card border border-line space-y-2"
@@ -677,7 +868,9 @@ export default function App() {
                                   {o.side}
                                 </span>
                                 <span className="font-bold text-sm">{o.symbol}</span>
-                                <span className="text-[11px] text-ink-secondary">{o.orderType}</span>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-bg-elevated text-ink-secondary border border-line">
+                                  {o.market}
+                                </span>
                               </div>
                               <span
                                 className={`text-[10px] font-bold px-2 py-0.5 rounded border ${statusBadgeStyle(
@@ -690,11 +883,18 @@ export default function App() {
 
                             <div className="flex justify-between text-xs text-ink-secondary tabular">
                               <span>
-                                Qty {Number(o.quantity).toFixed(2)} @{' '}
-                                {formatMoney(o.executedPrice ?? o.limitPrice ?? o.estimatedPrice)}
+                                Qty{' '}
+                                {o.market === 'SET'
+                                  ? Number(o.quantity).toFixed(0)
+                                  : Number(o.quantity).toFixed(6)}{' '}
+                                @{' '}
+                                {formatMoney(
+                                  o.executedPrice ?? o.limitPrice ?? o.estimatedPrice,
+                                  o.currency
+                                )}
                               </span>
                               <span className="text-ink-primary font-semibold">
-                                Total {formatMoney(o.totalAmount)}
+                                {formatMoney(o.totalAmount, o.currency)}
                               </span>
                             </div>
 
@@ -711,9 +911,9 @@ export default function App() {
                               </button>
                             )}
                           </div>
-                        ))
-                      )}
-                    </div>
+                        ))}
+                      </div>
+                    )
                   ) : (
                     <div className="bg-bg-card border border-line rounded-3xl divide-y divide-line/60">
                       {(ledgerQ.data ?? []).length === 0 ? (
@@ -722,10 +922,20 @@ export default function App() {
                         </div>
                       ) : (
                         ledgerQ.data!.map((entry) => (
-                          <div key={entry.id} className="p-3.5 flex items-center justify-between">
-                            <div>
-                              <div className="text-xs font-bold">{entry.entryType}</div>
-                              <div className="text-[11px] text-ink-secondary">
+                          <div key={entry.id} className="p-4 flex items-center justify-between gap-4">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold">{entry.entryType}</span>
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-bg-elevated border border-line text-ink-secondary">
+                                  {entry.currency}
+                                </span>
+                                {entry.fxRate && (
+                                  <span className="text-[10px] text-accent tabular">
+                                    @{Number(entry.fxRate).toFixed(4)}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-ink-secondary truncate">
                                 {entry.description}
                               </div>
                               <div className="text-[10px] text-ink-muted mt-0.5">
@@ -733,35 +943,31 @@ export default function App() {
                               </div>
                             </div>
                             <div
-                              className={`text-sm font-bold tabular ${
+                              className={`text-sm font-bold tabular shrink-0 ${
                                 entry.direction === 'CREDIT' ? 'text-gain' : 'text-loss'
                               }`}
                             >
                               {entry.direction === 'CREDIT' ? '+' : '-'}
-                              {formatMoney(entry.amount)}
+                              {formatMoney(entry.amount, entry.currency)}
                             </div>
                           </div>
                         ))
                       )}
                     </div>
                   )}
-                </>
+                </div>
               )}
             </main>
 
-            {/* Bottom Navigation */}
-            <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg bg-bg-card/95 backdrop-blur-md border-t border-line px-6 py-2.5 flex justify-around safe-bottom z-30">
-              {([
-                { id: 'home', label: 'Portfolio', Icon: Home },
-                { id: 'market', label: 'Markets', Icon: BarChart3 },
-                { id: 'activity', label: 'Activity', Icon: Clock },
-              ] as const).map(({ id, label, Icon }) => {
+            {/* MOBILE BOTTOM NAVIGATION (< md) */}
+            <nav className="md:hidden fixed bottom-0 inset-x-0 bg-bg-card/95 backdrop-blur-md border-t border-line px-4 py-2.5 flex justify-around safe-bottom z-30">
+              {NAV_ITEMS.map(({ id, label, Icon }) => {
                 const active = tab === id;
                 return (
                   <button
                     key={id}
                     onClick={() => setTab(id)}
-                    className={`flex flex-col items-center gap-1 px-4 py-1 rounded-xl transition ${
+                    className={`flex flex-col items-center gap-1 px-3 py-1 rounded-xl transition ${
                       active ? 'text-gain' : 'text-ink-secondary'
                     }`}
                   >
@@ -774,12 +980,16 @@ export default function App() {
           </>
         )}
 
-        {/* Fast Order Bottom Sheet */}
+        {/* Order Sheet / Centered Modal */}
         {orderSheet && (
           <OrderSheet
             stock={orderSheet.stock}
             initialSide={orderSheet.side}
-            wallet={walletQ.data}
+            wallet={
+              orderSheet.stock.market === 'SET' || orderSheet.stock.currency === 'THB'
+                ? thbWallet
+                : usdWallet
+            }
             holding={portfolioQ.data?.holdings.find((h) => h.symbol === orderSheet.stock.symbol)}
             onClose={() => setOrderSheet(null)}
             onSuccess={() => {
@@ -796,12 +1006,19 @@ export default function App() {
         {/* Deposit / Withdraw Modal */}
         {cashModal && (
           <CashModal
-            mode={cashModal}
-            availableBalance={walletQ.data?.availableBalance ?? 0}
+            mode={cashModal.mode}
+            currency={cashModal.currency}
+            availableBalance={
+              (cashModal.currency === 'THB' ? thbWallet : usdWallet)?.availableBalance ?? 0
+            }
             onClose={() => setCashModal(null)}
             onSuccess={() => {
               setCashModal(null);
-              showToast(cashModal === 'deposit' ? 'Funds deposited!' : 'Funds withdrawn!');
+              showToast(
+                cashModal.mode === 'deposit'
+                  ? `Deposited ${cashModal.currency}!`
+                  : `Withdrew ${cashModal.currency}!`
+              );
               refreshAll();
             }}
           />

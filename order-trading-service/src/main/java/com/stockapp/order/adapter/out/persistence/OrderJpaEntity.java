@@ -18,14 +18,22 @@ public class OrderJpaEntity {
     private String userId;
     @Column(name = "symbol", length = 20, nullable = false)
     private String symbol;
+    @Column(name = "market", columnDefinition = "ENUM('SET','US')", nullable = false)
+    private String market;
+    @Column(name = "currency", columnDefinition = "ENUM('THB','USD')", nullable = false)
+    private String currency;
+    @Column(name = "requested_amount", precision = 19, scale = 4)
+    private BigDecimal requestedAmount;
     @Column(name = "side", length = 10, nullable = false)
     private String side;
     @Column(name = "order_type", length = 15, nullable = false)
     private String orderType;
     @Column(name = "account_type", length = 20, nullable = false)
     private String accountType;
-    @Column(name = "quantity", precision = 19, scale = 4, nullable = false)
+    @Column(name = "quantity", precision = 19, scale = 8, nullable = false)
     private BigDecimal quantity;
+    @Column(name = "filled_quantity", precision = 19, scale = 8, nullable = false)
+    private BigDecimal filledQuantity;
     @Column(name = "limit_price", precision = 19, scale = 4)
     private BigDecimal limitPrice;
     @Column(name = "estimated_price", precision = 19, scale = 4, nullable = false)
@@ -59,6 +67,12 @@ public class OrderJpaEntity {
     public void setUserId(String userId) { this.userId = userId; }
     public String getSymbol() { return symbol; }
     public void setSymbol(String symbol) { this.symbol = symbol; }
+    public String getMarket() { return market; }
+    public void setMarket(String market) { this.market = market; }
+    public String getCurrency() { return currency; }
+    public void setCurrency(String currency) { this.currency = currency; }
+    public BigDecimal getRequestedAmount() { return requestedAmount; }
+    public void setRequestedAmount(BigDecimal requestedAmount) { this.requestedAmount = requestedAmount; }
     public String getSide() { return side; }
     public void setSide(String side) { this.side = side; }
     public String getOrderType() { return orderType; }
@@ -67,6 +81,8 @@ public class OrderJpaEntity {
     public void setAccountType(String accountType) { this.accountType = accountType; }
     public BigDecimal getQuantity() { return quantity; }
     public void setQuantity(BigDecimal quantity) { this.quantity = quantity; }
+    public BigDecimal getFilledQuantity() { return filledQuantity; }
+    public void setFilledQuantity(BigDecimal filledQuantity) { this.filledQuantity = filledQuantity; }
     public BigDecimal getLimitPrice() { return limitPrice; }
     public void setLimitPrice(BigDecimal limitPrice) { this.limitPrice = limitPrice; }
     public BigDecimal getEstimatedPrice() { return estimatedPrice; }

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stockapp.market.application.port.out.ExternalMarketDataPort;
 import com.stockapp.market.application.port.out.StockRepositoryPort;
 import com.stockapp.market.domain.exception.MarketDomainException;
+import com.stockapp.market.domain.model.FxRate;
 import com.stockapp.market.domain.model.StockCandle;
 import com.stockapp.market.domain.model.StockQuote;
 import org.slf4j.Logger;
@@ -18,6 +19,7 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
 
 @Component
@@ -163,6 +165,37 @@ public class YahooFinanceMarketAdapter implements ExternalMarketDataPort {
         List<StockCandle> candles = new ArrayList<>(ordered.values());
         candles.sort(Comparator.comparingLong(StockCandle::time));
         return candles;
+    }
+
+    @Override
+    public FxRate fetchFxRate(String pair) {
+        String normalizedPair = (pair == null || pair.isBlank()) ? "USDTHB" : pair.trim().toUpperCase(Locale.ROOT);
+        String yahooSymbol = "USDTHB".equals(normalizedPair) ? "THB=X" : normalizedPair + "=X";
+        JsonNode result = callChartApi(yahooSymbol, "1d", "5d");
+        JsonNode meta = result.path("meta");
+        if (meta.isMissingNode()) {
+            throw new MarketDomainException("EXTERNAL_MARKET_ERROR", "Yahoo Finance FX response missing metadata");
+        }
+        BigDecimal rate = readDecimal(meta, "regularMarketPrice");
+        BigDecimal prevClose = meta.hasNonNull("previousClose")
+                ? readDecimal(meta, "previousClose")
+                : readDecimal(meta, "chartPreviousClose");
+        if (rate.compareTo(BigDecimal.ZERO) <= 0) {
+            JsonNode closes = result.path("indicators").path("quote").path(0).path("close");
+            if (closes.isArray()) {
+                for (int i = closes.size() - 1; i >= 0; i--) {
+                    BigDecimal val = safeDecimal(closes, i);
+                    if (val != null && val.compareTo(BigDecimal.ZERO) > 0) {
+                        rate = val;
+                        break;
+                    }
+                }
+            }
+        }
+        if (rate.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new MarketDomainException("EXTERNAL_MARKET_ERROR", "Unable to resolve live FX rate for " + normalizedPair);
+        }
+        return new FxRate(normalizedPair, rate, prevClose.compareTo(BigDecimal.ZERO) > 0 ? prevClose : rate, Instant.now());
     }
 
     private JsonNode callChartApi(String yahooSymbol, String interval, String range) {
